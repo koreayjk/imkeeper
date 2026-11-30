@@ -11,7 +11,10 @@ import { useStore } from './src/store';
 import { Draft, Task } from './src/types';
 import { Bucket, bucketOf, completeKey, Occ } from './src/logic';
 import { WD } from './src/dates';
-import { ACTION_DONE, ACTION_SNOOZE, ENABLED, scheduleAll, setupNotifications } from './src/notify';
+import { ACTION_DONE, ACTION_SNOOZE, ENABLED, registerDevice, scheduleAll, setupNotifications } from './src/notify';
+import { useSession } from './src/auth';
+import { AccountSheet } from './src/ui/AccountSheet';
+import { AssistantSheet } from './src/ui/AssistantSheet';
 import { TaskRow } from './src/ui/TaskRow';
 import { QuickAdd } from './src/ui/QuickAdd';
 import { EditSheet } from './src/ui/EditSheet';
@@ -67,8 +70,13 @@ async function dismissDelivered(taskId: string) {
 }
 
 function Main() {
-  const store = useStore();
+  const { session } = useSession();
+  const userId = session?.user.id ?? null;
+  const store = useStore(userId);
   const { tasks, groups, ready } = store;
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [assistant, setAssistant] = useState<{ open: boolean; prompt: string | null }>({ open: false, prompt: null });
+  const openAssistant = (prompt: string | null = null) => setAssistant({ open: true, prompt });
   const now = useNow();
   const [filter, setFilter] = useState<string>('all');
   const [editing, setEditing] = useState<Draft | null>(null);
@@ -79,9 +87,34 @@ function Main() {
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // 알림 준비
+  const [notifReady, setNotifReady] = useState(false);
   useEffect(() => {
-    setupNotifications().then((ok) => setPermission(ok || !ENABLED));
+    setupNotifications().then((ok) => {
+      setPermission(ok || !ENABLED);
+      setNotifReady(true);
+    });
   }, []);
+
+  // 로그인하면 이 폰을 서버 알림 대상으로 등록
+  useEffect(() => {
+    if (!userId || !notifReady) return;
+    registerDevice().then(() => {
+      const l = latest.current;
+      if (l.ready) scheduleAll(l.tasks, l.groups);
+    });
+  }, [userId, notifReady]);
+
+  // 로그인 상태면 앱을 열 때와 1분마다 동기화
+  useEffect(() => {
+    if (!userId) return;
+    store.sync();
+    const t = setInterval(() => AppState.currentState === 'active' && store.sync(), 60_000);
+    const sub = AppState.addEventListener('change', (st) => st === 'active' && store.sync());
+    return () => {
+      clearInterval(t);
+      sub.remove();
+    };
+  }, [userId, store.sync]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 데이터가 바뀌거나 앱이 다시 열릴 때마다 알림 재예약
   const latest = useRef({ tasks, groups, ready });
@@ -119,7 +152,11 @@ function Main() {
     if (!ready) return;
     const list = pending.current.splice(0);
     for (const r of list) {
-      const data = r.notification.request.content.data as { taskId?: string; occKey?: string };
+      const data = r.notification.request.content.data as { taskId?: string; occKey?: string; open?: string; prompt?: string };
+      if (data?.open === 'assistant' && r.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) {
+        openAssistant(data.prompt ?? null);
+        continue;
+      }
       if (!data?.taskId) continue;
       if (r.actionIdentifier === ACTION_DONE) {
         store.complete(data.taskId, data.occKey);
@@ -182,9 +219,17 @@ function Main() {
               {overdueCount > 0 ? `밀린 일 ${overdueCount}개 · 오늘 ${todayCount}개` : todayCount > 0 ? `오늘 할 일 ${todayCount}개` : '오늘 할 일 끝! 🎉'}
             </Text>
           </View>
-          <Pressable onPress={() => setGroupsOpen(true)} style={s.gear} hitSlop={8}>
-            <Text style={{ fontSize: 14, fontWeight: '600', color: C.accent }}>그룹</Text>
-          </Pressable>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <Pressable onPress={() => openAssistant()} style={[s.gear, { backgroundColor: C.accent }]} hitSlop={6}>
+              <Text style={{ fontSize: 14, fontWeight: '700', color: '#fff' }}>✨ 비서</Text>
+            </Pressable>
+            <Pressable onPress={() => setGroupsOpen(true)} style={s.gear} hitSlop={6}>
+              <Text style={{ fontSize: 14, fontWeight: '600', color: C.accent }}>그룹</Text>
+            </Pressable>
+            <Pressable onPress={() => setAccountOpen(true)} style={s.gear} hitSlop={6}>
+              <Text style={{ fontSize: 14, fontWeight: '600', color: userId ? C.text : C.accent }}>{userId ? (store.syncing ? '⟳' : '☁︎') : '로그인'}</Text>
+            </Pressable>
+          </View>
         </View>
 
         {!permission && (
@@ -269,6 +314,7 @@ function Main() {
               haptic();
             }}
             onMore={(draft) => setEditing(draft)}
+            onAi={(text) => openAssistant(text)}
           />
         </SafeAreaView>
       </KeyboardAvoidingView>
@@ -288,6 +334,27 @@ function Main() {
           setEditing(null);
         }}
       />
+      <AccountSheet
+        visible={accountOpen}
+        session={session}
+        syncing={store.syncing}
+        syncError={store.syncError}
+        onSync={store.sync}
+        onClose={() => setAccountOpen(false)}
+      />
+      <AssistantSheet
+        visible={assistant.open}
+        session={session}
+        tasks={tasks}
+        groups={groups}
+        store={store}
+        initialPrompt={assistant.prompt}
+        onClose={() => setAssistant({ open: false, prompt: null })}
+        onLogin={() => {
+          setAssistant({ open: false, prompt: null });
+          setTimeout(() => setAccountOpen(true), 400);
+        }}
+      />
       <GroupsSheet
         visible={groupsOpen}
         groups={groups}
@@ -304,8 +371,8 @@ const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
   header: { flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 20, paddingTop: 12, paddingBottom: 10 },
   date: { fontSize: 14, color: C.sub, fontWeight: '600' },
-  h1: { fontSize: 26, fontWeight: '800', color: C.text, marginTop: 2 },
-  gear: { backgroundColor: C.card, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16 },
+  h1: { fontSize: 22, fontWeight: '800', color: C.text, marginTop: 2 },
+  gear: { backgroundColor: C.card, paddingHorizontal: 11, paddingVertical: 8, borderRadius: 16 },
   permission: { backgroundColor: C.danger, marginHorizontal: 16, padding: 12, borderRadius: 12, marginBottom: 8 },
   section: { fontSize: 14, fontWeight: '700', color: C.sub, marginHorizontal: 20, marginTop: 18, marginBottom: 8 },
   empty: { alignItems: 'center', marginTop: 80, gap: 12 },

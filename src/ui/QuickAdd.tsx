@@ -13,6 +13,7 @@ interface Props {
   now: number;
   onAdd: (d: Draft) => void;
   onMore: (d: Draft) => void;
+  onAi: (text: string) => void;
 }
 
 function matchGroup(groups: Group[], name?: string): string | undefined {
@@ -21,7 +22,7 @@ function matchGroup(groups: Group[], name?: string): string | undefined {
   return groups.find((g) => g.name.toLowerCase() === n || g.name.toLowerCase().startsWith(n) || n.startsWith(g.name.toLowerCase()))?.id;
 }
 
-export function QuickAdd({ groups, defaultGroupId, now, onAdd, onMore }: Props) {
+export function QuickAdd({ groups, defaultGroupId, now, onAdd, onMore, onAi }: Props) {
   const [text, setText] = useState('');
   const [groupPick, setGroupPick] = useState<string | null>(null);
   const [strongPick, setStrongPick] = useState<boolean | null>(null);
@@ -76,6 +77,7 @@ export function QuickAdd({ groups, defaultGroupId, now, onAdd, onMore }: Props) 
             <Chip small label={when} onPress={() => { onMore(draft); reset(); }} />
             <Chip small label={strong ? '🔔 강하게' : '🔔 보통'} active={strong} color={C.danger} onPress={() => setStrongPick(!strong)} />
             <Chip small label="⋯ 자세히" onPress={() => { onMore(draft); reset(); }} />
+            <Chip small label="✨ 비서에게" onPress={() => { onAi(text); reset(); }} />
           </View>
         </View>
       )}

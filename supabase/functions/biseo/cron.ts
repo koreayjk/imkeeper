@@ -1,0 +1,157 @@
+// IM 비서 — 5분마다 실행 (pg_cron)
+// 1) 폰에 예약된 알림이 끝난 뒤에도 '아직 안 한 일' 재알림을 서버 푸시로 이어감
+// 2) 아침 7:30 AI 브리핑 (사용자 시간대 기준)
+// 3) 저녁 9:00 점검 — 오늘 못 한 일
+import { admin, claudeTool, describeTasks, json, loadItems, PushMsg, sendPush, shiftFor, shiftTask } from '../_shared/server.ts';
+import { planNotifications } from '../_shared/scheduler.ts';
+import { bucketOf } from '../_shared/logic.ts';
+import { dateKey } from '../_shared/dates.ts';
+import type { Task } from '../_shared/types.ts';
+
+const WINDOW = 6 * 60_000;
+const BRIEF_AT = 7 * 60 + 30;
+const EVENING_AT = 21 * 60;
+
+interface Device {
+  token: string;
+  user_id: string;
+  tz: string;
+  scheduled_until: number;
+  updated_at: string;
+}
+
+const minutesOfDay = (localMs: number) => {
+  const d = new Date(localMs);
+  return d.getHours() * 60 + d.getMinutes();
+};
+
+export async function handleCron(): Promise<Response> {
+  const db = admin();
+  const now = Date.now();
+  const report: Record<string, unknown>[] = [];
+
+  // 한 번만 보내기 위한 기록 (이미 있으면 false)
+  const claim = async (userId: string, key: string) => {
+    const { error } = await db.from('biseo_push_log').insert({ user_id: userId, key });
+    return !error;
+  };
+
+  try {
+    const { data: devs, error } = await db.from('biseo_devices').select('token,user_id,tz,scheduled_until,updated_at');
+    if (error) throw error;
+    const byUser = new Map<string, Device[]>();
+    for (const d of (devs ?? []) as Device[]) byUser.set(d.user_id, [...(byUser.get(d.user_id) ?? []), d]);
+
+    for (const [userId, devices] of byUser) {
+      try {
+        const tz = devices[0].tz || 'America/Chicago';
+        const off = shiftFor(tz, now);
+        const lnow = now + off;
+        const { tasks: raw, groups } = await loadItems(db, userId);
+        const tasks = raw.map((t) => shiftTask(t, off));
+        const msgs: PushMsg[] = [];
+
+        // 1) 재알림 — 폰 예약이 끝난 시각 이후, 또는 폰이 모르는 새 변경이 있을 때
+        const plan = planNotifications(tasks, groups, lnow - WINDOW, { horizonDays: 1, max: 1000, briefing: false })
+          .filter((p) => p.at <= lnow);
+        for (const p of plan) {
+          const realAt = p.at - off;
+          const changedTasks = p.taskIds
+            .map((id) => raw.find((t) => t.id === id))
+            .filter(Boolean) as Task[];
+          const targets = devices.filter((d) => {
+            const devAt = Date.parse(d.updated_at);
+            return realAt > d.scheduled_until || changedTasks.some((t) => (t.updatedAt ?? t.createdAt) > devAt);
+          });
+          if (!targets.length) continue;
+          if (!(await claim(userId, `n:${realAt}:${p.taskIds.join(',')}`))) continue;
+          for (const d of targets) {
+            msgs.push({
+              to: d.token, title: p.title, body: p.body, strong: p.strong,
+              categoryId: p.taskId ? 'task' : undefined,
+              data: { taskId: p.taskId, occKey: p.occKey, taskIds: p.taskIds, server: true },
+            });
+          }
+        }
+
+        const mins = minutesOfDay(lnow);
+        const today = dateKey(lnow);
+
+        // 2) 아침 AI 브리핑
+        if (mins >= BRIEF_AT && mins < BRIEF_AT + WINDOW / 60_000) {
+          const active = tasks.filter((t) => {
+            const b = bucketOf(t, lnow)?.bucket;
+            return b === 'overdue' || b === 'today';
+          });
+          if (active.length && (await claim(userId, `brief:${today}`))) {
+            let title = '☀️ 오늘의 브리핑';
+            let body = `오늘 할 일 ${active.length}개`;
+            let message = body;
+            try {
+              const out = await claudeTool<{ push_title: string; push_body: string; message: string }>({
+                maxTokens: 800,
+                system:
+                  '당신은 사용자의 개인 비서입니다. 아침 브리핑을 한국어 존댓말로 씁니다. 밀린 일과 오늘 마감을 먼저, 시간이 정해진 약속은 시간과 함께. 군더더기 없이.',
+                messages: [{ role: 'user', content: `${describeTasks(tasks, groups, lnow)}\n\n오늘 아침 브리핑을 작성해 주세요.` }],
+                tool: {
+                  name: 'brief',
+                  description: '아침 브리핑',
+                  input_schema: {
+                    type: 'object',
+                    properties: {
+                      push_title: { type: 'string', description: '알림 제목, 20자 이내, ☀️로 시작' },
+                      push_body: { type: 'string', description: '알림 본문, 2~3줄, 120자 이내. 가장 먼저 할 일 포함' },
+                      message: { type: 'string', description: '앱 비서 화면에 남길 브리핑. 우선순위 번호 목록 + 한 줄 조언. 8줄 이내' },
+                    },
+                    required: ['push_title', 'push_body', 'message'],
+                  },
+                },
+              });
+              ({ push_title: title, push_body: body, message } = out);
+            } catch (e) {
+              console.error('brief AI failed', e);
+              body = `오늘 할 일 ${active.length}개 — ${active.slice(0, 3).map((t) => t.title).join(', ')}`;
+              message = body;
+            }
+            await db.from('biseo_messages').insert({ user_id: userId, role: 'assistant', content: message, actions: [] });
+            for (const d of devices) msgs.push({ to: d.token, title, body, data: { open: 'assistant' } });
+          }
+        }
+
+        // 3) 저녁 점검
+        if (mins >= EVENING_AT && mins < EVENING_AT + WINDOW / 60_000) {
+          const left = tasks.filter((t) => {
+            const b = bucketOf(t, lnow)?.bucket;
+            return b === 'overdue' || b === 'today';
+          });
+          if (left.length && (await claim(userId, `eve:${today}`))) {
+            const names = left.slice(0, 4).map((t) => '• ' + t.title).join('\n');
+            for (const d of devices) {
+              msgs.push({
+                to: d.token,
+                title: `🌙 오늘 못 한 일 ${left.length}개`,
+                body: `${names}\n눌러서 비서와 내일 계획을 정리하세요`,
+                data: { open: 'assistant', prompt: '오늘 못 한 일들을 내일 언제 하면 좋을지 정리해 주세요' },
+              });
+            }
+          }
+        }
+
+        await sendPush(msgs);
+        report.push({ userId: userId.slice(0, 8), sent: msgs.length });
+      } catch (e) {
+        console.error('user failed', userId, e);
+        report.push({ userId: userId.slice(0, 8), error: String(e) });
+      }
+    }
+
+    // 오래된 발송 기록 정리
+    if (new Date(now).getUTCMinutes() < 5) {
+      await db.from('biseo_push_log').delete().lt('sent_at', new Date(now - 3 * 86400_000).toISOString());
+    }
+    return json({ ok: true, users: byUser.size, report });
+  } catch (e) {
+    console.error(e);
+    return json({ ok: false, error: String(e) }, 500);
+  }
+}

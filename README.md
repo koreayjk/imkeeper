@@ -46,7 +46,25 @@ eas submit -p ios --latest                # App Store Connect → TestFlight로 
 - `src/store.ts` — 기기 저장(AsyncStorage)
 - `src/ui/` — 화면 구성 요소
 
-## 다음 단계 (2단계)
-- Supabase 연동 (여러 기기 동기화, 백업)
-- AI 비서: 말로 등록, 우선순위 정리, 저녁 점검
-- 서버 푸시 (앱을 오래 안 열어도 알림이 계속 이어지도록)
+## 2단계: 로그인 · 동기화 · AI 비서 · 서버 알림
+로그인은 선택입니다. 로그인하지 않으면 1단계처럼 폰 안에서만 동작합니다.
+
+| 기능 | 내용 |
+|---|---|
+| 로그인 | Apple 로그인 / 이메일 로그인 링크 |
+| 동기화 | 할 일·그룹을 Supabase(aim 프로젝트, `biseo_` 테이블)에 저장, 여러 기기 자동 맞춤 |
+| ✨ 비서 | Claude가 할 일 목록을 보고 우선순위 정리, 여러 개 한꺼번에 등록, 완료·옮기기 제안 (버튼을 눌러야 적용) |
+| 아침 7:30 | AI 브리핑 푸시 (로그인 시 서버가 보냄) |
+| 저녁 9:00 | 오늘 못 한 일 푸시 → 누르면 비서가 내일 계획 정리 |
+| 서버 재알림 | 폰에 예약된 알림이 끝난 뒤(앱을 오래 안 열 때)에도 서버가 이어서 재알림 |
+
+### 서버 구성 (이미 배포됨)
+- 테이블: `biseo_items`, `biseo_devices`, `biseo_messages`, `biseo_push_log` (RLS 적용)
+- Edge Function `biseo`: `/biseo/ai`(비서 대화), `/biseo/cron`(5분마다 pg_cron 실행)
+- 서버 코드 수정 시: `./scripts/sync-shared.sh` 로 앱의 일정 계산 코드를 복사한 뒤 `supabase functions deploy biseo --project-ref lnrugwschlcesaaertgc`
+
+### 직접 해야 하는 설정 (대시보드에서 1회)
+1. **Claude API 키**: Supabase 대시보드 → aim 프로젝트 → Edge Functions → Secrets → `ANTHROPIC_API_KEY` 추가 (키는 console.anthropic.com에서 발급)
+2. **Apple 로그인**: Authentication → Sign In / Providers → Apple 켜기 → Client IDs에 `com.imamerica.imbiseo` 추가 (네이티브 로그인은 이것만 있으면 됨)
+3. **이메일 로그인 링크**: Authentication → URL Configuration → Redirect URLs에 `imbiseo://**` 추가
+4. **푸시 토큰**: `eas init` 을 하면 app.json에 projectId가 들어가고, 그때부터 서버 푸시가 켜짐

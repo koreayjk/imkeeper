@@ -5,6 +5,8 @@ export interface Group {
   id: string;
   name: string;
   color: string;
+  sort?: number;
+  updatedAt?: number;
 }
 
 export interface Task {
@@ -29,6 +31,7 @@ export interface Task {
   snoozeKey?: string;
   note?: string;
   createdAt: number;
+  updatedAt?: number;
 }
 
-export type Draft = Omit<Task, 'id' | 'done' | 'createdAt'> & { id?: string };
+export type Draft = Omit<Task, 'id' | 'done' | 'createdAt' | 'updatedAt'> & { id?: string };
