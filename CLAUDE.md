@@ -35,6 +35,14 @@ AI 할 일 비서 앱. 사용자(Moses)는 한국어로 대화하고, 짧고 구
 - TCS 제출 현황 `src/ui/TcsSheet.tsx`, `src/tcs.ts`
 - AI 전화 비서: `src/config.ts` 의 `CALLS_ENABLED = false` 로 숨김
 
+## 클라우드(Claude Code on the web)에서 작업할 때
+- 환경 변수(환경 설정 화면에서 넣음): `EXPO_TOKEN`(expo.dev › Access tokens), `SUPABASE_ACCESS_TOKEN`(supabase.com › Account › Access Tokens)
+- 서버 배포: `npx supabase functions deploy <이름> --project-ref lnrugwschlcesaaertgc` (biseo 는 `--import-map supabase/functions/deno.json`)
+- iOS 빌드: `npx eas-cli build -p ios --profile production --non-interactive` → `npx eas-cli submit -p ios --latest --non-interactive`
+  - 첫 빌드 전에 Apple 인증서를 한 번 만들어 둬야 함: expo.dev › 프로젝트 › Credentials 에서 App Store Connect API 키(.p8) 등록, 또는 Mac에서 첫 빌드 1회
+- 폰 확인은 TestFlight. 코드만 바뀐 작은 수정은 `npx eas-cli update` (OTA)
+- TCS 저장소(koreayjk/imessenger) 웹판은 `biseo/index.html` 을 그 저장소 main 에 올리면 배포됨
+
 ## 확인 명령
 ```
 npx tsc --noEmit
