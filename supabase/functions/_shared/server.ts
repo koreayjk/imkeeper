@@ -131,21 +131,23 @@ export async function claudeTool<T>(opts: {
 }): Promise<T> {
   const key = Deno.env.get('ANTHROPIC_API_KEY');
   if (!key) throw new Error('ANTHROPIC_API_KEY 가 설정되지 않았어요');
+  const mustUse = `\n\n답은 반드시 '${opts.tool.name}' 도구를 호출해서 전달하세요. 일반 텍스트로 답하지 마세요.`;
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
     body: JSON.stringify({
       model: opts.model ?? 'claude-sonnet-5-5',
       max_tokens: opts.maxTokens ?? 1500,
+      // 일부 모델은 tool_choice 강제(tool/any)를 지원하지 않아 'auto' 로 두고, 지시문으로 도구를 쓰게 함
       system: opts.cachedSystem
         ? [
             { type: 'text', text: opts.cachedSystem, cache_control: { type: 'ephemeral' } },
-            { type: 'text', text: opts.system },
+            { type: 'text', text: opts.system + mustUse },
           ]
-        : opts.system,
+        : opts.system + mustUse,
       messages: opts.messages,
       tools: [opts.tool],
-      tool_choice: { type: 'tool', name: opts.tool.name },
+      tool_choice: { type: 'auto' },
     }),
   });
   if (!res.ok) throw new Error(`Claude API ${res.status}: ${(await res.text()).slice(0, 300)}`);

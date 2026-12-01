@@ -19,10 +19,10 @@ async function claude<T>(system: string, user: string, tool: Record<string, unkn
     body: JSON.stringify({
       model: Deno.env.get('BISEO_SORT_MODEL') ?? 'claude-haiku-5-5',
       max_tokens: 2000,
-      system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
+      system: [{ type: 'text', text: system + `\n\n답은 반드시 '${tool.name}' 도구를 호출해서 전달하세요. 일반 텍스트로 답하지 마세요.`, cache_control: { type: 'ephemeral' } }],
       messages: [{ role: 'user', content: user }],
       tools: [tool],
-      tool_choice: { type: 'tool', name: tool.name },
+      tool_choice: { type: 'auto' },
     }),
   });
   if (!res.ok) throw new Error(`AI 응답 오류 ${res.status}: ${(await res.text()).slice(0, 200)}`);
