@@ -70,7 +70,10 @@
         "android.permission.WRITE_CALENDAR",
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",
-        "android.permission.ACCESS_BACKGROUND_LOCATION"
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.RECEIVE_BOOT_COMPLETED",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_LOCATION"
       ],
       "predictiveBackGestureEnabled": false
     },
@@ -156,6 +159,29 @@
       ],
       "expo-web-browser"
     ],
-    "description": "할 일을 적고, 비서가 먼저 챙기고, 팀과 나누는 AI 비서"
+    "description": "할 일을 적고, 비서가 먼저 챙기고, 팀과 나누는 AI 비서",
+    "extra": {
+      "eas": {
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "targetName": "ExpoWidgetsTarget",
+                  "bundleIdentifier": "com.imamerica.imbiseo.widgets",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.com.imamerica.imbiseo"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "projectId": "149c2cbf-4b24-49b3-869b-60f104529da4"
+      }
+    },
+    "owner": "imamericagroupcorp"
   }
 }
