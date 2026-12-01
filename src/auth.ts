@@ -22,7 +22,11 @@ export function useSession() {
       if (!url) return;
       const { queryParams } = Linking.parse(url);
       const code = queryParams?.code;
-      if (typeof code === 'string') await supabase.auth.exchangeCodeForSession(code);
+      if (typeof code === 'string') {
+        await supabase.auth.exchangeCodeForSession(code);
+        // 웹: 주소창의 ?code= 지우기
+        if (Platform.OS === 'web' && typeof window !== 'undefined') window.history.replaceState(null, '', window.location.pathname);
+      }
     };
     Linking.getInitialURL().then(handle);
     const sub = Linking.addEventListener('url', ({ url }) => handle(url));
@@ -55,10 +59,36 @@ export async function signInWithApple(): Promise<string | null> {
   }
 }
 
+/** 구글 로그인 — 웹은 이 페이지로 돌아와서(?code=), 앱은 로그인 창을 띄웠다가 imbiseo://auth 로 돌아옴 */
+export async function signInWithGoogle(): Promise<string | null> {
+  try {
+    const web = Platform.OS === 'web' && typeof window !== 'undefined';
+    const redirectTo = web ? window.location.origin + window.location.pathname : Linking.createURL('auth');
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo, skipBrowserRedirect: !web, queryParams: { prompt: 'select_account' } },
+    });
+    if (error) return error.message;
+    if (web) return null; // 페이지가 구글로 넘어감
+    const WebBrowser = await import('expo-web-browser');
+    const res = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+    if (res.type !== 'success') return null;
+    const code = Linking.parse(res.url).queryParams?.code;
+    if (typeof code !== 'string') return '구글 로그인을 마치지 못했어요';
+    const { error: e2 } = await supabase.auth.exchangeCodeForSession(code);
+    return e2 ? e2.message : null;
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  }
+}
+
 export async function sendEmailLink(email: string): Promise<string | null> {
   const { error } = await supabase.auth.signInWithOtp({
     email: email.trim(),
-    options: { emailRedirectTo: Linking.createURL('auth'), shouldCreateUser: true },
+    options: {
+      emailRedirectTo: Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin + window.location.pathname : Linking.createURL('auth'),
+      shouldCreateUser: true,
+    },
   });
   return error ? error.message : null;
 }

@@ -1,0 +1,250 @@
+import React, { useState } from 'react';
+import { Linking, Pressable, ScrollView, SectionList, StyleSheet, Text, View } from 'react-native';
+import { Draft, Group, Member, Task } from '../types';
+import { Bucket, Occ } from '../logic';
+import { WD } from '../dates';
+import { TaskRow } from '../ui/TaskRow';
+import { QuickAdd } from '../ui/QuickAdd';
+import { Chip } from '../ui/Chip';
+import { Icon } from '../ui/Icon';
+import { C } from '../ui/theme';
+import { CalEvent, fmtTime } from '../calendar';
+
+export type Item = { task: Task; occ: Occ | null; bucket: Bucket };
+
+const SECTIONS: { key: Bucket; title: string }[] = [
+  { key: 'overdue', title: '밀린 일' },
+  { key: 'today', title: '오늘' },
+  { key: 'week', title: '이번 주' },
+  { key: 'later', title: '나중에' },
+  { key: 'anytime', title: '언제든' },
+  { key: 'done', title: '완료' },
+];
+
+interface Props {
+  items: Item[];
+  groups: Group[];
+  now: number;
+  ready: boolean;
+  permission: boolean;
+  undo: { title: string } | null;
+  onUndo: () => void;
+  onToggle: (it: Item) => void;
+  onOpen: (task: Task) => void;
+  onAdd: (d: Draft) => void;
+  onMore: (d: Draft) => void;
+  onAi: (text: string) => void;
+  onAssistant: () => void;
+  defaultStrong?: boolean;
+  onPlan: () => void;
+  nextPlan?: { time: string; title: string } | null;
+  names?: Record<string, string>;
+  members?: Member[];
+  me?: string | null;
+  /** 오늘 캘린더 일정 */
+  events?: CalEvent[];
+  onCalendar?: () => void;
+  /** 하위 항목 체크 */
+  onSub?: (it: Item, subId: string) => void;
+  /** 바뀔 때마다 아래 입력칸에 바로 커서 (잠금화면 위젯·단축어로 열었을 때) */
+  focusAdd?: number;
+  addText?: string;
+  onSort?: (text: string) => void;
+}
+
+/** 함께 쓰는 목록의 일: 내 일이면 누가 맡겼는지, 아니면 누가 맡았는지 */
+function whoOf(t: Task, me?: string | null, names?: Record<string, string>) {
+  if (!t.spaceId || !t.assignee) return undefined;
+  if (t.assignee === me) return t.assignedBy && t.assignedBy !== me ? `${names?.[t.assignedBy] ?? '팀원'}님이 맡김` : undefined;
+  return names?.[t.assignee];
+}
+
+export function TodayScreen(p: Props) {
+  const [filter, setFilter] = useState<string>('all');
+  const [showDone, setShowDone] = useState(false);
+  const d = new Date(p.now);
+
+  const visible =
+    filter === 'all' ? p.items :
+    filter === 'urgent' ? p.items.filter((x) => x.task.urgent && x.bucket !== 'done') :
+    p.items.filter((x) => x.task.groupId === filter);
+  const urgentN = p.items.filter((x) => x.task.urgent && x.bucket !== 'done').length;
+  const sections = SECTIONS.map((sec) => {
+    const data = visible
+      .filter((x) => x.bucket === sec.key)
+      .sort((a, b) => (a.occ?.dueAt ?? Infinity) - (b.occ?.dueAt ?? Infinity) || a.task.createdAt - b.task.createdAt);
+    return { ...sec, count: data.length, data: sec.key === 'done' && !showDone ? [] : data };
+  }).filter((s) => s.count > 0);
+
+  const count = (b: Bucket) => p.items.filter((x) => x.bucket === b).length;
+  const overdue = count('overdue');
+  const today = count('today');
+  const week = count('week');
+  const doneToday = count('done');
+  const defaultGroupId = filter !== 'all' && filter !== 'urgent' ? filter : p.groups[0]?.id;
+
+  const title = overdue + today > 0 ? `오늘 할 일 ${overdue + today}개` : '오늘 할 일 끝!';
+
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={s.header}>
+        <View style={{ flex: 1 }}>
+          <Text style={s.date}>{`${d.getMonth() + 1}월 ${d.getDate()}일 ${WD[d.getDay()]}요일`}</Text>
+          <Text style={s.h1} accessibilityRole="header">{title}</Text>
+        </View>
+        <Pressable onPress={p.onPlan} style={s.planBtn} accessibilityLabel="오늘 계획">
+          <Icon name="calendar" size={15} color={C.ink} strokeWidth={2} />
+          <Text style={s.planText}>계획</Text>
+        </Pressable>
+        <Pressable onPress={p.onAssistant} style={s.aiBtn} accessibilityLabel="비서 열기">
+          <Icon name="sparkle" size={15} color="#fff" strokeWidth={2} />
+          <Text style={s.aiText}>비서</Text>
+        </Pressable>
+      </View>
+
+      {!p.permission && (
+        <Pressable onPress={() => Linking.openSettings()} style={s.permission}>
+          <Text style={{ color: '#fff', fontWeight: '600' }}>알림이 꺼져 있어요. 눌러서 설정에서 켜주세요</Text>
+        </Pressable>
+      )}
+
+      <View style={s.cards}>
+        <View style={s.card}>
+          <Text style={[s.cardLabel, { color: C.dangerText }]}>밀린 일</Text>
+          <Text style={[s.cardNum, { color: overdue ? C.dangerText : C.text }]}>{overdue}</Text>
+        </View>
+        <View style={s.card}>
+          <Text style={s.cardLabel}>오늘</Text>
+          <Text style={s.cardNum}>{today}</Text>
+        </View>
+        <View style={s.card}>
+          <Text style={s.cardLabel}>이번 주</Text>
+          <Text style={s.cardNum}>{week}</Text>
+        </View>
+      </View>
+
+      {p.nextPlan && (
+        <Pressable onPress={p.onPlan} style={s.next}>
+          <Text style={s.nextLabel}>계획 · 다음</Text>
+          <Text style={s.nextText} numberOfLines={1}>{p.nextPlan.time}  {p.nextPlan.title}</Text>
+        </Pressable>
+      )}
+
+      {(() => {
+        const left = (p.events ?? []).filter((e) => e.allDay || e.end > p.now);
+        if (!left.length) return null;
+        const label = left
+          .slice(0, 3)
+          .map((e) => (e.allDay ? `종일 ${e.title}` : `${fmtTime(e.start)} ${e.title}`))
+          .join('  ·  ');
+        return (
+          <Pressable onPress={p.onCalendar} style={s.cal}>
+            <Text style={s.calLabel}>📅 일정 {left.length}</Text>
+            <Text style={s.calText} numberOfLines={1}>{label}</Text>
+          </Pressable>
+        );
+      })()}
+
+      <View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 2 }}>
+          <Chip small label="전체" active={filter === 'all'} color={C.ink} onPress={() => setFilter('all')} />
+          {(urgentN > 0 || filter === 'urgent') && (
+            <Chip small label={`🚩 긴급 ${urgentN}`} active={filter === 'urgent'} color="#D9483B" onPress={() => setFilter(filter === 'urgent' ? 'all' : 'urgent')} />
+          )}
+          {p.groups.map((g) => {
+            const n = p.items.filter((x) => x.task.groupId === g.id && x.bucket !== 'done').length;
+            return <Chip key={g.id} small label={`${g.name} ${n}`} active={filter === g.id} color={g.color} onPress={() => setFilter(g.id)} />;
+          })}
+        </ScrollView>
+      </View>
+
+      <SectionList
+        style={{ flex: 1 }}
+        sections={sections}
+        keyExtractor={(x) => x.task.id}
+        keyboardShouldPersistTaps="handled"
+        stickySectionHeadersEnabled={false}
+        contentContainerStyle={{ paddingBottom: 16 }}
+        renderSectionHeader={({ section }) =>
+          section.key === 'done' ? (
+            <Pressable onPress={() => setShowDone(!showDone)} accessibilityRole="button">
+              <Text style={s.section}>
+                완료 {section.count} {showDone ? '▾' : '▸'}
+              </Text>
+            </Pressable>
+          ) : (
+            <Text style={[s.section, section.key === 'overdue' && { color: C.dangerText }]}>
+              {section.title} {section.count}
+            </Text>
+          )
+        }
+        renderItem={({ item }) => (
+          <TaskRow
+            task={item.task}
+            occ={item.occ}
+            bucket={item.bucket}
+            group={p.groups.find((g) => g.id === item.task.groupId)}
+            now={p.now}
+            who={whoOf(item.task, p.me, p.names)}
+            onToggle={() => p.onToggle(item)}
+            onOpen={() => p.onOpen(item.task)}
+            onSub={(sid) => p.onSub?.(item, sid)}
+          />
+        )}
+        ListEmptyComponent={
+          p.ready ? (
+            <View style={s.empty}>
+              <View style={s.emptyIcon}>
+                <Icon name="check" size={40} color="#fff" strokeWidth={2.4} />
+              </View>
+              <Text style={s.emptyTitle}>{doneToday ? '오늘 할 일 끝!' : '아직 할 일이 없어요'}</Text>
+              <Text style={s.emptyText}>
+                {doneToday ? `${doneToday}개 모두 완료했어요.` : '아래 칸에 적어보세요.\n예) “매주 금요일 주간보고!”'}
+              </Text>
+            </View>
+          ) : undefined
+        }
+      />
+
+      {p.undo && (
+        <View style={s.toast}>
+          <Text style={s.toastText} numberOfLines={1}>완료: {p.undo.title}</Text>
+          <Pressable onPress={p.onUndo} hitSlop={10}>
+            <Text style={s.toastBtn}>되돌리기</Text>
+          </Pressable>
+        </View>
+      )}
+
+      <QuickAdd groups={p.groups} defaultGroupId={defaultGroupId} now={p.now} onAdd={p.onAdd} onMore={p.onMore} onAi={p.onAi} defaultStrong={p.defaultStrong} members={p.members} names={p.names} focusSignal={p.focusAdd} initialText={p.addText} defaultUrgent={filter === 'urgent'} onSort={p.onSort} />
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  cal: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, marginBottom: 10, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.7)' },
+  calLabel: { fontSize: 12.5, fontWeight: '700', color: '#0E7490' },
+  calText: { flex: 1, fontSize: 13.5, color: C.text },
+  header: { flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 22, paddingTop: 12, paddingBottom: 12, gap: 10 },
+  date: { fontSize: 13, color: C.sub },
+  h1: { fontSize: 26, fontWeight: '700', color: C.text, marginTop: 4, letterSpacing: -0.5 },
+  aiBtn: { height: 38, paddingHorizontal: 14, borderRadius: 19, backgroundColor: C.ink, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  planBtn: { height: 38, paddingHorizontal: 12, borderRadius: 19, backgroundColor: C.card, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  planText: { color: C.ink, fontSize: 13.5, fontWeight: '600' },
+  next: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, marginBottom: 10, backgroundColor: C.ink, borderRadius: 14, paddingVertical: 10, paddingHorizontal: 14 },
+  nextLabel: { color: '#F7C3AA', fontSize: 12, fontWeight: '700' },
+  nextText: { color: '#fff', fontSize: 14, flex: 1 },
+  aiText: { color: '#fff', fontSize: 13.5, fontWeight: '600' },
+  permission: { backgroundColor: C.danger, marginHorizontal: 16, padding: 12, borderRadius: 14, marginBottom: 8 },
+  cards: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingBottom: 12 },
+  card: { flex: 1, backgroundColor: C.card, borderRadius: 16, paddingVertical: 10, paddingHorizontal: 12 },
+  cardLabel: { fontSize: 12, color: C.sub2, fontWeight: '600' },
+  cardNum: { fontSize: 22, fontWeight: '700', color: C.text, marginTop: 2 },
+  section: { fontSize: 13.5, fontWeight: '700', color: C.sub2, marginHorizontal: 22, marginTop: 14, marginBottom: 8 },
+  empty: { alignItems: 'center', marginTop: 60, gap: 10, paddingHorizontal: 28 },
+  emptyIcon: { width: 84, height: 84, borderRadius: 42, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
+  emptyTitle: { fontSize: 22, fontWeight: '700', color: C.text },
+  emptyText: { textAlign: 'center', color: C.sub2, fontSize: 15, lineHeight: 22 },
+  toast: { position: 'absolute', left: 16, right: 16, bottom: 80, backgroundColor: C.ink, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 13, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  toastText: { color: '#fff', flex: 1, fontSize: 15 },
+  toastBtn: { color: '#F7C3AA', fontWeight: '700', fontSize: 15 },
+});

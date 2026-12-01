@@ -2,15 +2,14 @@
 // 1) 폰에 예약된 알림이 끝난 뒤에도 '아직 안 한 일' 재알림을 서버 푸시로 이어감
 // 2) 아침 7:30 AI 브리핑 (사용자 시간대 기준)
 // 3) 저녁 9:00 점검 — 오늘 못 한 일
-import { admin, claudeTool, describeTasks, json, loadItems, PushMsg, sendPush, shiftFor, shiftTask } from '../_shared/server.ts';
+import { admin, claudeTool, describeSettings, describeTasks, json, loadItems, PushMsg, sendPush, shiftFor, shiftTask } from '../_shared/server.ts';
 import { planNotifications } from '../_shared/scheduler.ts';
 import { bucketOf } from '../_shared/logic.ts';
 import { dateKey } from '../_shared/dates.ts';
 import type { Task } from '../_shared/types.ts';
 
 const WINDOW = 6 * 60_000;
-const BRIEF_AT = 7 * 60 + 30;
-const EVENING_AT = 21 * 60;
+const toMin = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
 
 interface Device {
   token: string;
@@ -47,12 +46,19 @@ export async function handleCron(): Promise<Response> {
         const tz = devices[0].tz || 'America/Chicago';
         const off = shiftFor(tz, now);
         const lnow = now + off;
-        const { tasks: raw, groups } = await loadItems(db, userId);
+        const { tasks: raw, groups, settings, names } = await loadItems(db, userId);
+        const BRIEF_AT = toMin(settings.briefingTime || '07:30');
+        const EVENING_AT = settings.eveningCheck ? toMin(settings.eveningTime || '21:00') : -1;
         const tasks = raw.map((t) => shiftTask(t, off));
         const msgs: PushMsg[] = [];
 
         // 1) 재알림 — 폰 예약이 끝난 시각 이후, 또는 폰이 모르는 새 변경이 있을 때
-        const plan = planNotifications(tasks, groups, lnow - WINDOW, { horizonDays: 1, max: 1000, briefing: false })
+        const plan = planNotifications(tasks, groups, lnow - WINDOW, {
+          horizonDays: 1,
+          max: 1000,
+          briefing: false,
+          quiet: { start: settings.quietStart, end: settings.quietEnd },
+        })
           .filter((p) => p.at <= lnow);
         for (const p of plan) {
           const realAt = p.at - off;
@@ -89,10 +95,12 @@ export async function handleCron(): Promise<Response> {
             let message = body;
             try {
               const out = await claudeTool<{ push_title: string; push_body: string; message: string }>({
+                // 브리핑은 매일 자동으로 나가므로 더 싼 모델로 (Secrets 의 BISEO_BRIEF_MODEL 로 바꿀 수 있음)
+                model: Deno.env.get('BISEO_BRIEF_MODEL') ?? 'claude-haiku-5-5',
                 maxTokens: 800,
                 system:
                   '당신은 사용자의 개인 비서입니다. 아침 브리핑을 한국어 존댓말로 씁니다. 밀린 일과 오늘 마감을 먼저, 시간이 정해진 약속은 시간과 함께. 군더더기 없이.',
-                messages: [{ role: 'user', content: `${describeTasks(tasks, groups, lnow)}\n\n오늘 아침 브리핑을 작성해 주세요.` }],
+                messages: [{ role: 'user', content: `사용자 세팅:\n${describeSettings(settings)}\n\n${describeTasks(tasks, groups, lnow, names)}\n\n오늘 아침 브리핑을 작성해 주세요.` }],
                 tool: {
                   name: 'brief',
                   description: '아침 브리핑',
@@ -119,18 +127,18 @@ export async function handleCron(): Promise<Response> {
         }
 
         // 3) 저녁 점검
-        if (mins >= EVENING_AT && mins < EVENING_AT + WINDOW / 60_000) {
+        if (EVENING_AT >= 0 && mins >= EVENING_AT && mins < EVENING_AT + WINDOW / 60_000) {
           const left = tasks.filter((t) => {
             const b = bucketOf(t, lnow)?.bucket;
             return b === 'overdue' || b === 'today';
           });
           if (left.length && (await claim(userId, `eve:${today}`))) {
-            const names = left.slice(0, 4).map((t) => '• ' + t.title).join('\n');
+            const list = left.slice(0, 4).map((t) => '• ' + t.title).join('\n');
             for (const d of devices) {
               msgs.push({
                 to: d.token,
                 title: `🌙 오늘 못 한 일 ${left.length}개`,
-                body: `${names}\n눌러서 비서와 내일 계획을 정리하세요`,
+                body: `${list}\n눌러서 비서와 내일 계획을 정리하세요`,
                 data: { open: 'assistant', prompt: '오늘 못 한 일들을 내일 언제 하면 좋을지 정리해 주세요' },
               });
             }

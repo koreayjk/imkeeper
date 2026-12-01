@@ -2,8 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import type { Session } from '@supabase/supabase-js';
-import { appleAvailable, sendEmailLink, signInWithApple, signOut } from '../auth';
+import { appleAvailable, sendEmailLink, signInWithApple, signInWithGoogle, signOut } from '../auth';
 import { C } from './theme';
+import { deleteAccount } from '../calls';
 
 interface Props {
   visible: boolean;
@@ -12,9 +13,11 @@ interface Props {
   syncError: string | null;
   onSync: () => void;
   onClose: () => void;
+  onDeleted?: () => void;
 }
 
-export function AccountSheet({ visible, session, syncing, syncError, onSync, onClose }: Props) {
+export function AccountSheet({ visible, session, syncing, syncError, onSync, onClose, onDeleted }: Props) {
+  const [del, setDel] = useState<'idle' | 'ask' | 'busy'>('idle');
   const [apple, setApple] = useState(false);
   const [email, setEmail] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
@@ -31,12 +34,19 @@ export function AccountSheet({ visible, session, syncing, syncError, onSync, onC
     setMsg(err);
   };
 
+  const doGoogle = async () => {
+    setBusy(true);
+    const err = await signInWithGoogle();
+    setBusy(false);
+    setMsg(err);
+  };
+
   const doEmail = async () => {
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setMsg('이메일 주소를 확인해주세요');
     setBusy(true);
     const err = await sendEmailLink(email);
     setBusy(false);
-    setMsg(err ?? '메일을 보냈어요. 이 폰에서 메일의 링크를 누르면 로그인돼요.');
+    setMsg(err ?? (Platform.OS === 'web' ? '메일을 보냈어요. 이 브라우저에서 메일의 링크를 열면 로그인돼요.' : '메일을 보냈어요. 이 폰에서 메일의 링크를 누르면 로그인돼요.'));
   };
 
   const user = session?.user;
@@ -68,6 +78,42 @@ export function AccountSheet({ visible, session, syncing, syncError, onSync, onC
             <Pressable onPress={() => signOut()} style={[s.secondary, { marginTop: 24 }]}>
               <Text style={[s.secondaryText, { color: C.danger }]}>로그아웃</Text>
             </Pressable>
+            {del === 'idle' ? (
+              <Pressable onPress={() => setDel('ask')} style={{ marginTop: 18, alignItems: 'center' }} hitSlop={8}>
+                <Text style={{ color: C.sub, fontSize: 13.5, textDecorationLine: 'underline' }}>계정 삭제</Text>
+              </Pressable>
+            ) : (
+              <View style={[s.card, { marginTop: 18, gap: 8 }]}>
+                <Text style={[s.big, { fontSize: 16 }]}>계정을 삭제할까요?</Text>
+                <Text style={s.sub}>
+                  서버에 있는 할 일·그룹·설정·AI 대화·통화 기록·붙인 파일과 로그인 계정이 모두 지워지고, 이 폰의 할 일도 지워져요. 되돌릴 수 없어요. 함께 쓰는 목록은 다른 사람에게 넘어가요.
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Pressable onPress={() => setDel('idle')} style={[s.secondary, { flex: 1, marginTop: 0 }]}>
+                    <Text style={s.secondaryText}>취소</Text>
+                  </Pressable>
+                  <Pressable
+                    disabled={del === 'busy'}
+                    onPress={async () => {
+                      setDel('busy');
+                      try {
+                        await deleteAccount();
+                        await signOut().catch(() => {});
+                        onDeleted?.();
+                        setDel('idle');
+                        setMsg('계정과 데이터를 모두 지웠어요.');
+                      } catch (e) {
+                        setDel('ask');
+                        setMsg(e instanceof Error ? e.message : String(e));
+                      }
+                    }}
+                    style={[s.secondary, { flex: 1, marginTop: 0, backgroundColor: C.danger, borderColor: C.danger }]}
+                  >
+                    {del === 'busy' ? <ActivityIndicator color="#fff" /> : <Text style={[s.secondaryText, { color: '#fff' }]}>영구 삭제</Text>}
+                  </Pressable>
+                </View>
+              </View>
+            )}
           </>
         ) : (
           <>
@@ -81,6 +127,10 @@ export function AccountSheet({ visible, session, syncing, syncError, onSync, onC
                 onPress={doApple}
               />
             )}
+            <Pressable onPress={doGoogle} disabled={busy} style={s.google} accessibilityRole="button" accessibilityLabel="Google로 로그인">
+              <Text style={s.gMark}>G</Text>
+              <Text style={s.googleText}>Google로 로그인</Text>
+            </Pressable>
             <Text style={[s.label, { marginTop: 28 }]}>이메일로 로그인</Text>
             <TextInput
               value={email}
@@ -105,6 +155,9 @@ export function AccountSheet({ visible, session, syncing, syncError, onSync, onC
 }
 
 const s = StyleSheet.create({
+  google: { height: 50, marginTop: 12, borderRadius: 12, backgroundColor: '#fff', borderWidth: 1, borderColor: '#DADCE0', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  gMark: { fontSize: 18, fontWeight: '800', color: '#4285F4' },
+  googleText: { fontSize: 16, fontWeight: '600', color: '#1F1F1F' },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 18, paddingTop: 18, paddingBottom: 12, backgroundColor: C.card, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },
   title: { fontSize: 16, fontWeight: '700', color: C.text },
   btn: { fontSize: 16, color: C.accent },

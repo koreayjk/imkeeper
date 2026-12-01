@@ -7,10 +7,13 @@ import { supabase, tz } from '../supabase';
 import { Group, Repeat, Strength, Task } from '../types';
 import { Store } from '../store';
 import { Chip } from './Chip';
+import { Icon } from './Icon';
+import { NudgeCards } from './NudgeCards';
+import { Nudge, NudgeAction } from '../insights';
 import { C } from './theme';
 
 export interface AiAction {
-  type: 'add' | 'complete' | 'reschedule' | 'strength';
+  type: 'add' | 'complete' | 'reschedule' | 'strength' | 'call';
   label: string;
   taskId?: string;
   title?: string;
@@ -22,6 +25,14 @@ export interface AiAction {
   weekday?: number;
   monthDay?: number;
   strength?: Strength;
+  urgent?: boolean;
+  subtasks?: string[];
+  early?: number[];
+  /** call: 전화 비서 */
+  name?: string;
+  phone?: string;
+  goal?: string;
+  questions?: string[];
 }
 
 interface Msg {
@@ -38,15 +49,21 @@ interface Props {
   groups: Group[];
   store: Store;
   initialPrompt?: string | null;
+  /** 탭 화면 안에 바로 그리기 (모달 없이) */
+  inline?: boolean;
+  nudges?: Nudge[];
+  onNudgeAction?: (n: Nudge, a: NudgeAction) => void;
   onClose: () => void;
   onLogin: () => void;
+  /** AI가 제안한 전화를 전화 비서 화면으로 */
+  onCall?: (a: AiAction, task?: Task) => void;
 }
 
 const QUICK = ['오늘 뭐부터 할까요?', '밀린 일 정리해 주세요', '이번 주 계획을 세워 주세요'];
 const isDate = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
 const isTime = (s?: string) => !!s && /^\d{2}:\d{2}$/.test(s);
 
-export function AssistantSheet({ visible, session, tasks, groups, store, initialPrompt, onClose, onLogin }: Props) {
+export function AssistantSheet({ visible, session, tasks, groups, store, initialPrompt, inline, nudges = [], onNudgeAction, onClose, onLogin, onCall }: Props) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -56,7 +73,7 @@ export function AssistantSheet({ visible, session, tasks, groups, store, initial
 
   // 대화 기록 불러오기
   useEffect(() => {
-    if (!visible || !session) return;
+    if ((!visible && !inline) || !session) return;
     supabase
       .from('biseo_messages')
       .select('id,role,content,actions')
@@ -66,7 +83,7 @@ export function AssistantSheet({ visible, session, tasks, groups, store, initial
         if (data) setMsgs((data as Msg[]).reverse());
         setTimeout(() => scroll.current?.scrollToEnd({ animated: false }), 50);
       });
-  }, [visible, session]);
+  }, [visible, inline, session]);
 
   const send = useCallback(
     async (text: string) => {
@@ -78,9 +95,19 @@ export function AssistantSheet({ visible, session, tasks, groups, store, initial
       setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 50);
       try {
         const { data, error } = await supabase.functions.invoke('biseo/ai', { body: { message, tz: tz() } });
-        if (error) throw error;
+        if (error) {
+          // 서버가 보낸 안내 문구(예: 하루 한도)를 그대로 보여줌
+          let m = error.message;
+          try {
+            const j = await (error as { context?: Response }).context?.json();
+            if (j?.error) m = j.error;
+          } catch {
+            // 그대로
+          }
+          throw new Error(m);
+        }
         if (data?.error) throw new Error(data.error);
-        setMsgs((m) => [...m, { id: data.id ?? 'a-' + Date.now(), role: 'assistant', content: data.reply, actions: data.actions }]);
+        setMsgs((m) => [...m, { id: data.id ?? 'a-' + Date.now(), role: 'assistant', content: data.reply, actions: (data.actions ?? []).filter((x: AiAction) => x.type !== 'call' || !!onCall) }]);
       } catch (e) {
         setMsgs((m) => [...m, { id: 'err-' + Date.now(), role: 'assistant', content: `⚠️ 비서와 연결하지 못했어요. (${e instanceof Error ? e.message : String(e)})` }]);
       } finally {
@@ -92,11 +119,11 @@ export function AssistantSheet({ visible, session, tasks, groups, store, initial
   );
 
   useEffect(() => {
-    if (visible && session && initialPrompt && sentInitial.current !== initialPrompt) {
+    if ((visible || inline) && session && initialPrompt && sentInitial.current !== initialPrompt) {
       sentInitial.current = initialPrompt;
       send(initialPrompt);
     }
-  }, [visible, session, initialPrompt, send]);
+  }, [visible, inline, session, initialPrompt, send]);
 
   const groupIdFor = (name?: string) => {
     if (!name) return groups[0]?.id;
@@ -120,6 +147,9 @@ export function AssistantSheet({ visible, session, tasks, groups, store, initial
           weekday: a.weekday,
           monthDay: a.monthDay,
           strength: a.strength ?? 'normal',
+          urgent: a.urgent || undefined,
+          subtasks: a.subtasks?.length ? a.subtasks.filter((x) => typeof x === 'string' && x.trim()).map((title, i) => ({ id: `s${Date.now().toString(36)}${i}`, title: title.trim() })) : undefined,
+          early: a.early?.length ? a.early.filter((m) => Number.isFinite(m) && m > 0 && m <= 20160) : undefined,
         });
         return '✓ 추가됨';
       case 'complete':
@@ -140,33 +170,50 @@ export function AssistantSheet({ visible, session, tasks, groups, store, initial
         if (!task) return '할 일을 찾을 수 없어요';
         store.updateTask(task.id, (t) => ({ ...t, strength: a.strength ?? 'strong' }));
         return '✓ 변경됨';
+      case 'call':
+        if (!onCall) return '앱에서만 할 수 있어요';
+        onCall(a, task);
+        return '📞 확인 후 걸어 주세요';
     }
   };
 
   const applyOne = (key: string, a: AiAction) => setApplied((x) => ({ ...x, [key]: apply(a) }));
 
-  return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+  const header = (
       <View style={s.header}>
         <View style={{ width: 40 }} />
-        <Text style={s.title}>✨ 비서</Text>
+        <Text style={s.title}>비서</Text>
         <Pressable onPress={onClose} hitSlop={10}>
           <Text style={s.btn}>닫기</Text>
         </Pressable>
       </View>
+  );
+  const body = (
+    <>
 
       {!session ? (
-        <View style={s.center}>
-          <Text style={{ fontSize: 40 }}>✨</Text>
+        <ScrollView contentContainerStyle={{ flexGrow: 1, padding: inline ? 16 : 0, gap: 12 }}>
+        {inline && onNudgeAction && <NudgeCards nudges={nudges} onAction={onNudgeAction} />}
+        <View style={[s.center, inline && { backgroundColor: 'transparent', paddingVertical: 30 }]}>
+          <View style={s.heroIcon}>
+            <Icon name="sparkle" size={30} color="#fff" strokeWidth={2} />
+          </View>
           <Text style={s.lead}>AI 비서는 로그인하면 쓸 수 있어요.{'\n'}할 일 목록을 보고 우선순위를 정리하고,{'\n'}말로 적은 일을 한꺼번에 등록해 드려요.</Text>
           <Pressable onPress={onLogin} style={s.primary}>
             <Text style={s.primaryText}>로그인하기</Text>
           </Pressable>
         </View>
+        </ScrollView>
       ) : (
-        <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardAvoidingView style={{ flex: 1, backgroundColor: inline ? 'transparent' : C.bg }} behavior={!inline && Platform.OS === 'ios' ? 'padding' : undefined}>
           <ScrollView ref={scroll} contentContainerStyle={{ padding: 16, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
-            {msgs.length === 0 && (
+            {inline && onNudgeAction && nudges.length > 0 && (
+              <View style={{ marginBottom: 14 }}>
+                <Text style={s.nudgeHead}>챙길 것 {nudges.length}가지</Text>
+                <NudgeCards nudges={nudges} onAction={onNudgeAction} />
+              </View>
+            )}
+            {msgs.length === 0 && nudges.length === 0 && (
               <Text style={s.empty}>
                 무엇이든 물어보세요.{'\n'}예) “내일 3시 학부모 미팅, 금요일까지 주간보고, 매일 아침 큐티 넣어줘”
               </Text>
@@ -230,11 +277,33 @@ export function AssistantSheet({ visible, session, tasks, groups, store, initial
           </View>
         </KeyboardAvoidingView>
       )}
+    </>
+  );
+  if (inline) {
+    return (
+      <View style={{ flex: 1 }}>
+        <View style={s.inlineHeader}>
+          <Text style={s.inlineSub}>{nudges.length ? `비서가 방금 확인했어요 · 챙길 것 ${nudges.length}가지` : session ? '할 일 목록을 보고 답해요' : '대화는 로그인하면 쓸 수 있어요'}</Text>
+          <Text style={s.inlineTitle} accessibilityRole="header">비서</Text>
+        </View>
+        {body}
+      </View>
+    );
+  }
+  return (
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      {header}
+      {body}
     </Modal>
   );
 }
 
 const s = StyleSheet.create({
+  nudgeHead: { fontSize: 13.5, fontWeight: '700', color: C.sub2, marginBottom: 8 },
+  heroIcon: { width: 64, height: 64, borderRadius: 32, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
+  inlineHeader: { paddingHorizontal: 22, paddingTop: 12, paddingBottom: 8 },
+  inlineSub: { fontSize: 13, color: C.sub },
+  inlineTitle: { fontSize: 26, fontWeight: '700', color: C.text, marginTop: 4, letterSpacing: -0.5 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 18, paddingTop: 18, paddingBottom: 12, backgroundColor: C.card, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },
   title: { fontSize: 16, fontWeight: '700', color: C.text },
   btn: { fontSize: 16, color: C.accent },
@@ -242,19 +311,19 @@ const s = StyleSheet.create({
   lead: { fontSize: 15, color: C.text, textAlign: 'center', lineHeight: 23 },
   empty: { color: C.sub, fontSize: 14.5, lineHeight: 22, textAlign: 'center', marginTop: 40 },
   bubble: { maxWidth: '88%', borderRadius: 16, padding: 12, marginBottom: 10 },
-  user: { alignSelf: 'flex-end', backgroundColor: C.accent },
+  user: { alignSelf: 'flex-end', backgroundColor: C.ink },
   bot: { alignSelf: 'flex-start', backgroundColor: C.card },
   text: { fontSize: 15.5, lineHeight: 22, color: C.text },
   sub: { fontSize: 13.5, color: C.sub },
   action: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: C.bg, borderRadius: 10, paddingVertical: 9, paddingHorizontal: 12 },
   actionText: { flex: 1, fontSize: 14, color: C.text },
   actionBtn: { fontSize: 14, fontWeight: '700', color: C.accent },
-  applyAll: { backgroundColor: C.accent, borderRadius: 10, padding: 10, alignItems: 'center', marginTop: 2 },
-  primary: { backgroundColor: C.accent, borderRadius: 12, paddingVertical: 14, paddingHorizontal: 28, alignItems: 'center' },
+  applyAll: { backgroundColor: C.ink, borderRadius: 10, padding: 10, alignItems: 'center', marginTop: 2 },
+  primary: { backgroundColor: C.ink, borderRadius: 12, paddingVertical: 14, paddingHorizontal: 28, alignItems: 'center' },
   primaryText: { color: '#fff', fontWeight: '700', fontSize: 15 },
-  inputWrap: { backgroundColor: C.card, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 14 },
+  inputWrap: { backgroundColor: 'transparent', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 14 },
   bar: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   input: { flex: 1, backgroundColor: C.bg, borderRadius: 20, paddingHorizontal: 16, paddingTop: 11, paddingBottom: 11, fontSize: 16, color: C.text, maxHeight: 120 },
-  send: { width: 42, height: 42, borderRadius: 21, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
+  send: { width: 42, height: 42, borderRadius: 21, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
   sendText: { color: '#fff', fontSize: 20, fontWeight: '800' },
 });

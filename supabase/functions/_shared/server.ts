@@ -1,6 +1,7 @@
 // 서버 공용 도구: 시간대 보정, 할 일 요약, Claude 호출, Expo 푸시
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import type { Group, Task } from './types.ts';
+import { DEFAULT_SETTINGS } from './types.ts';
+import type { Group, Settings, Task } from './types.ts';
 import { bucketOf, repeatLabel, whenLabel } from './logic.ts';
 import { WD } from './dates.ts';
 
@@ -43,21 +44,55 @@ export function shiftTask(t: Task, off: number): Task {
   };
 }
 
+/** 사용자의 할 일 전체: 내 것 + 함께 쓰는 목록(남이 맡은 일은 뺌) */
 export async function loadItems(db: ReturnType<typeof admin>, userId: string) {
   const { data, error } = await db.from('biseo_items').select('kind,data').eq('user_id', userId).eq('deleted', false);
   if (error) throw error;
+  const sRow = (data ?? []).find((r) => r.kind === 'settings');
+  const settings: Settings = { ...DEFAULT_SETTINGS, ...((sRow?.data as Partial<Settings>) ?? {}) };
   const tasks = (data ?? []).filter((r) => r.kind === 'task').map((r) => r.data as Task);
   const groups = (data ?? []).filter((r) => r.kind === 'group').map((r) => r.data as Group);
+
+  const names: Record<string, string> = {};
+  const { data: mine } = await db.from('biseo_space_members').select('space_id').eq('user_id', userId);
+  const spaces = (mine ?? []).map((m) => m.space_id as string);
+  if (spaces.length) {
+    const [{ data: shared }, { data: people }] = await Promise.all([
+      db.from('biseo_shared').select('space_id,kind,data').in('space_id', spaces).eq('deleted', false),
+      db.from('biseo_space_members').select('user_id,name').in('space_id', spaces),
+    ]);
+    for (const p of people ?? []) names[p.user_id] = p.name || '팀원';
+    for (const r of shared ?? []) {
+      if (r.kind === 'group') groups.push({ ...(r.data as Group), spaceId: r.space_id });
+      else {
+        const t = { ...(r.data as Task), spaceId: r.space_id };
+        if (!t.assignee || t.assignee === userId) tasks.push(t);
+      }
+    }
+  }
   groups.sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
-  return { tasks, groups };
+  return { tasks, groups, settings, names };
 }
 
 const BUCKET_KO: Record<string, string> = {
   overdue: '밀림', today: '오늘', week: '이번주', later: '나중', anytime: '날짜없음', done: '완료',
 };
 
+const FOCUS_KO: Record<string, string> = { dawn: '이른 아침', morning: '오전', afternoon: '오후', night: '밤' };
+
+/** AI에게 넘길 사용자 세팅 */
+export function describeSettings(st: Settings): string {
+  const lines = [
+    `집중이 잘 되는 시간: ${FOCUS_KO[st.focus] ?? st.focus}`,
+    `알림 쉬는 시간: ${st.quietStart}시 ~ ${st.quietEnd}시`,
+    st.worksWithTeam ? '팀과 함께 일함' : '',
+    st.about ? `사용자가 직접 쓴 하루 일과·부탁: ${st.about.slice(0, 600)}` : '',
+  ].filter(Boolean);
+  return lines.join('\n');
+}
+
 /** AI에게 넘길 할 일 목록 (localNow: 시간대 보정된 지금) */
-export function describeTasks(tasks: Task[], groups: Group[], localNow: number): string {
+export function describeTasks(tasks: Task[], groups: Group[], localNow: number, names: Record<string, string> = {}): string {
   const d = new Date(localNow);
   const head = `지금: ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} (${WD[d.getDay()]}) ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   const gl = `그룹: ${groups.map((g) => g.name).join(', ') || '(없음)'}`;
@@ -74,6 +109,10 @@ export function describeTasks(tasks: Task[], groups: Group[], localNow: number):
         whenLabel(t, b!.occ, localNow) && `마감:${whenLabel(t, b!.occ, localNow)}`,
         repeatLabel(t) && `반복:${repeatLabel(t)}`,
         t.strength === 'strong' && '강한알림',
+        t.urgent && '🚩긴급',
+        t.subtasks?.length && `하위항목:${t.subtasks.map((x) => x.title).join('/')}`,
+        t.spaceId && (t.assignee ? `담당:${names[t.assignee] ?? '팀원'}` : '함께쓰는목록'),
+        t.assignedBy && names[t.assignedBy] && `맡긴사람:${names[t.assignedBy]}`,
         t.note && `메모:${t.note.slice(0, 80)}`,
       ].filter(Boolean);
       return '- ' + parts.join(' | ');
@@ -84,6 +123,8 @@ export function describeTasks(tasks: Task[], groups: Group[], localNow: number):
 export async function claudeTool<T>(opts: {
   model?: string;
   system: string;
+  /** 매번 같은 앞부분 (캐시해서 비용 절약) */
+  cachedSystem?: string;
   messages: { role: 'user' | 'assistant'; content: string }[];
   tool: { name: string; description: string; input_schema: Record<string, unknown> };
   maxTokens?: number;
@@ -96,7 +137,12 @@ export async function claudeTool<T>(opts: {
     body: JSON.stringify({
       model: opts.model ?? 'claude-sonnet-5-5',
       max_tokens: opts.maxTokens ?? 1500,
-      system: opts.system,
+      system: opts.cachedSystem
+        ? [
+            { type: 'text', text: opts.cachedSystem, cache_control: { type: 'ephemeral' } },
+            { type: 'text', text: opts.system },
+          ]
+        : opts.system,
       messages: opts.messages,
       tools: [opts.tool],
       tool_choice: { type: 'tool', name: opts.tool.name },
@@ -139,4 +185,10 @@ export async function sendPush(msgs: PushMsg[]) {
     });
     if (!res.ok) console.error('push failed', res.status, await res.text());
   }
+}
+
+/** 한 사람의 폰 토큰들 */
+export async function tokensOf(db: ReturnType<typeof admin>, userId: string): Promise<string[]> {
+  const { data } = await db.from('biseo_devices').select('token').eq('user_id', userId);
+  return (data ?? []).map((d) => d.token as string);
 }

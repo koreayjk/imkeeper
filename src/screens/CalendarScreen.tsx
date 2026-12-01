@@ -1,0 +1,140 @@
+import React, { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Group, Task } from '../types';
+import { occurrencesBetween } from '../logic';
+import { addDays, fmtHHMM, startOfDay, WD, weekStart } from '../dates';
+import { C } from '../ui/theme';
+import { CALENDAR_OK, CalEvent, fmtTime, useCalendarEvents } from '../calendar';
+
+interface Props {
+  tasks: Task[];
+  groups: Group[];
+  now: number;
+  onOpen: (t: Task) => void;
+  showCalendar?: boolean;
+  onEnableCalendar?: () => void;
+}
+
+export function CalendarScreen({ tasks, groups, now, onOpen, showCalendar, onEnableCalendar }: Props) {
+  const today = startOfDay(now);
+  const [weekOffset, setWeekOffset] = useState(0);
+  const [day, setDay] = useState(today);
+  const ws = addDays(weekStart(now), weekOffset * 7);
+  const days = Array.from({ length: 7 }, (_, i) => addDays(ws, i));
+  const events = useCalendarEvents(showCalendar, ws, addDays(ws, 7));
+  const dayEvents = (d: number) => events.filter((e) => e.start < addDays(d, 1) && e.end > d);
+
+  const counts = useMemo(
+    () => days.map((d) => tasks.filter((t) => occurrencesBetween(t, d, d).some((o) => o.dayStart === d)).length + dayEvents(d).length),
+    [tasks, ws, events], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  const list = useMemo(() => {
+    const out: { task: Task; at: number; hasTime: boolean; done: boolean; overdue: boolean }[] = [];
+    for (const t of tasks) {
+      for (const o of occurrencesBetween(t, day, day)) {
+        if (o.dayStart !== day) continue;
+        const done = t.done[o.key] !== undefined;
+        out.push({ task: t, at: o.dueAt, hasTime: o.hasTime, done, overdue: !done && o.dueAt < now });
+      }
+    }
+    return out.sort((a, b) => Number(a.hasTime ? 0 : 1) - Number(b.hasTime ? 0 : 1) || a.at - b.at);
+  }, [tasks, day, now]);
+
+  const first = new Date(ws);
+  const last = new Date(addDays(ws, 6));
+
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={s.header}>
+        <Text style={s.sub}>{`${first.getMonth() + 1}월 ${first.getDate()}일 ~ ${last.getMonth() + 1}월 ${last.getDate()}일`}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Text style={[s.h1, { flex: 1 }]} accessibilityRole="header">캘린더</Text>
+          <Pressable onPress={() => setWeekOffset(weekOffset - 1)} style={s.nav} accessibilityLabel="지난주"><Text style={s.navText}>‹</Text></Pressable>
+          <Pressable onPress={() => { setWeekOffset(0); setDay(today); }} style={[s.nav, { paddingHorizontal: 12, width: 'auto' }]}><Text style={{ fontSize: 13, fontWeight: '600' }}>오늘</Text></Pressable>
+          <Pressable onPress={() => setWeekOffset(weekOffset + 1)} style={s.nav} accessibilityLabel="다음주"><Text style={s.navText}>›</Text></Pressable>
+        </View>
+      </View>
+
+      <View style={s.strip}>
+        {days.map((d, i) => {
+          const on = d === day;
+          const isToday = d === today;
+          return (
+            <Pressable key={d} onPress={() => setDay(d)} style={[s.day, on && { backgroundColor: C.ink }]} accessibilityLabel={`${new Date(d).getDate()}일`}>
+              <Text style={[s.dayWd, on && { color: '#fff' }]}>{WD[new Date(d).getDay()]}</Text>
+              <Text style={[s.dayNum, on && { color: '#fff' }, isToday && !on && { color: C.dangerText }]}>{new Date(d).getDate()}</Text>
+              <View style={[s.dayDot, { opacity: counts[i] ? 1 : 0 }, on && { backgroundColor: '#fff' }]} />
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, gap: 8 }}>
+        {dayEvents(day).map((e: CalEvent) => (
+          <View key={e.id + e.start} style={s.row}>
+            <Text style={s.time}>{e.allDay ? '종일' : fmtTime(e.start)}</Text>
+            <View style={[s.ev, s.cal, { borderLeftColor: e.color ?? C.sub }]}>
+              <Text style={s.evTitle} numberOfLines={1}>📅 {e.title}</Text>
+              <Text style={s.evSub}>{e.calendar}{e.allDay ? '' : ` · ${fmtTime(e.start)}~${fmtTime(e.end)}`}</Text>
+            </View>
+          </View>
+        ))}
+        {list.length === 0 && dayEvents(day).length === 0 && <Text style={s.empty}>이날은 할 일이 없어요</Text>}
+        {list.map(({ task, at, hasTime, done, overdue }) => {
+          const g = groups.find((x) => x.id === task.groupId);
+          return (
+            <Pressable key={task.id} onPress={() => onOpen(task)} style={s.row}>
+              <Text style={s.time}>{hasTime ? fmtHHMM(task.time!).replace('오전 ', '').replace('오후 ', '') : '종일'}</Text>
+              <View style={[s.ev, overdue && { backgroundColor: C.warnBg }, done && { backgroundColor: 'rgba(255,255,255,0.55)' }]}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                  <Text style={[s.evTitle, done && { color: C.sub, textDecorationLine: 'line-through' }]} numberOfLines={1}>{task.title}</Text>
+                  <Text style={[s.tag, overdue && { color: C.dangerText, fontWeight: '600' }]}>{done ? '완료' : overdue ? '밀림' : hasTime ? fmtHHMM(task.time!) : ''}</Text>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 }}>
+                  <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: g?.color ?? C.sub }} />
+                  <Text style={s.evSub}>{g?.name ?? ''}{task.strength === 'strong' ? ' · 강한 알림' : ''}</Text>
+                </View>
+              </View>
+            </Pressable>
+          );
+        })}
+        {!CALENDAR_OK ? (
+          <Text style={s.note}>아이폰 앱에서는 캘린더 일정(구글 캘린더 포함)도 여기 함께 보여요.</Text>
+        ) : !showCalendar ? (
+          <Pressable onPress={onEnableCalendar} style={s.enable}>
+            <Text style={s.enableTitle}>📅 아이폰 캘린더 일정 함께 보기</Text>
+            <Text style={s.enableSub}>구글·iCloud·Outlook 일정을 할 일과 같이 보고, 하루 계획을 짤 때 그 시간은 비워 둬요.</Text>
+          </Pressable>
+        ) : (
+          <Text style={s.note}>구글 캘린더가 안 보이면: 아이폰 설정 › 캘린더 › 계정에서 구글 계정을 추가하세요.</Text>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  header: { paddingHorizontal: 22, paddingTop: 12, paddingBottom: 12 },
+  sub: { fontSize: 13, color: C.sub },
+  h1: { fontSize: 26, fontWeight: '700', color: C.text, marginTop: 4, letterSpacing: -0.5 },
+  nav: { height: 36, width: 36, borderRadius: 18, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center', marginLeft: 6 },
+  navText: { fontSize: 20, color: C.text, marginTop: -2 },
+  strip: { flexDirection: 'row', gap: 4, paddingHorizontal: 16, paddingBottom: 12 },
+  day: { flex: 1, alignItems: 'center', gap: 3, paddingVertical: 8, borderRadius: 14 },
+  dayWd: { fontSize: 11.5, color: C.sub },
+  dayNum: { fontSize: 16, fontWeight: '700', color: C.text },
+  dayDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: C.coral },
+  row: { flexDirection: 'row', gap: 10 },
+  time: { width: 44, fontSize: 12.5, color: C.sub, paddingTop: 12 },
+  ev: { flex: 1, backgroundColor: '#fff', borderRadius: 14, paddingVertical: 10, paddingHorizontal: 14 },
+  evTitle: { fontSize: 14.5, fontWeight: '500', color: C.text, flexShrink: 1 },
+  tag: { fontSize: 12, color: C.sub2 },
+  evSub: { fontSize: 12, color: C.sub2 },
+  empty: { textAlign: 'center', color: C.sub2, marginTop: 40, fontSize: 15 },
+  cal: { backgroundColor: '#F7F5F2', borderLeftWidth: 3 },
+  enable: { backgroundColor: C.card, borderRadius: 16, padding: 14, gap: 4, marginTop: 12 },
+  enableTitle: { fontSize: 15, fontWeight: '600', color: C.text },
+  enableSub: { fontSize: 13, color: C.sub2, lineHeight: 19 },
+  note: { textAlign: 'center', color: C.sub, fontSize: 12, marginTop: 12 },
+});

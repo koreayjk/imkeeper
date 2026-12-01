@@ -2,7 +2,7 @@ import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import { supabase, tz } from './supabase';
-import { Group, Task } from './types';
+import { DEFAULT_SETTINGS, Group, Settings, Task } from './types';
 import { planNotifications } from './scheduler';
 import { bucketOf } from './logic';
 
@@ -72,21 +72,22 @@ export async function unregisterDevice() {
   deviceToken = null;
 }
 
-let latest: { tasks: Task[]; groups: Group[] } | null = null;
+type PlanSlots = { taskId: string; at: number; minutes: number }[];
+let latest: { tasks: Task[]; groups: Group[]; settings: Settings; plan: PlanSlots } | null = null;
 let running = false;
 
 /** 알림 전체를 다시 예약 (변경이 몰려도 마지막 상태로 한 번만 실행) */
-export function scheduleAll(tasks: Task[], groups: Group[]) {
+export function scheduleAll(tasks: Task[], groups: Group[], settings: Settings = DEFAULT_SETTINGS, plan: PlanSlots = []) {
   if (!ENABLED) return;
-  latest = { tasks, groups };
+  latest = { tasks, groups, settings, plan };
   if (running) return;
   running = true;
   (async () => {
     while (latest) {
-      const { tasks: t, groups: g } = latest;
+      const { tasks: t, groups: g, settings: st, plan: pl } = latest;
       latest = null;
       try {
-        await apply(t, g);
+        await apply(t, g, st, pl);
       } catch (e) {
         console.warn('scheduleAll failed', e);
       }
@@ -95,11 +96,19 @@ export function scheduleAll(tasks: Task[], groups: Group[]) {
   })();
 }
 
-async function apply(tasks: Task[], groups: Group[]) {
+async function apply(tasks: Task[], groups: Group[], settings: Settings, slots: PlanSlots) {
   const now = Date.now();
   // iOS는 예약 알림이 최대 64개 → 60개까지만 사용
   const HORIZON_DAYS = 3;
-  const plan = planNotifications(tasks, groups, now, { max: 60, horizonDays: HORIZON_DAYS, briefing: !deviceToken });
+  const plan = planNotifications(tasks, groups, now, {
+    max: 60,
+    horizonDays: HORIZON_DAYS,
+    briefing: !deviceToken,
+    briefingTime: settings.briefingTime,
+    evening: settings.eveningCheck ? settings.eveningTime : null,
+    quiet: { start: settings.quietStart, end: settings.quietEnd },
+    plan: slots,
+  });
   await Notifications.cancelAllScheduledNotificationsAsync();
   for (const p of plan) {
     await Notifications.scheduleNotificationAsync({

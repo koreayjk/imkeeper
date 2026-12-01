@@ -29,6 +29,11 @@ export function GroupsSheet({ visible, groups, tasks, setGroups, removeGroup, on
 
   const del = (g: Group) => {
     if (groups.length <= 1) return;
+    if (g.spaceId) {
+      const m = `'${g.name}'은 함께 쓰는 목록이에요. 팀 화면에서 '나가기'로 정리해 주세요.`;
+      if (Platform.OS === 'web') return typeof window !== 'undefined' && window.alert(m);
+      return Alert.alert('함께 쓰는 목록', m);
+    }
     const count = tasks.filter((t) => t.groupId === g.id).length;
     const msg = count ? `할 일 ${count}개는 '${groups.find((x) => x.id !== g.id)?.name}'(으)로 옮겨져요.` : '';
     if (Platform.OS === 'web') return removeGroup(g.id);

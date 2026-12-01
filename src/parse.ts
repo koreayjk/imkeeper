@@ -10,7 +10,10 @@ export interface Parsed {
   weekday?: number;
   monthDay?: number;
   groupName?: string;
+  /** @이름 — 맡길 사람 */
+  assigneeName?: string;
   strong: boolean;
+  urgent?: boolean;
 }
 
 const WDCH = '일월화수목금토';
@@ -29,9 +32,18 @@ export function parseQuick(input: string, now: number): Parsed {
   const out: Parsed = { title: '', repeat: 'once', strong: false };
 
   // 그룹 (#사역)
-  const g = take(/#(\S+)/);
+  const g = take(/#([^\s!]+)/);
   if (g) out.groupName = g[1];
 
+  // 맡길 사람 (@에녹)
+  const a = take(/@([^\s!#@]+)/);
+  if (a) out.assigneeName = a[1];
+
+  // 🚩 긴급 ('긴급' 이라는 말이나 !!)
+  if (/(^|\s)긴급(\s|$)|!!/.test(s)) {
+    out.urgent = true;
+    s = s.replace(/(^|\s)긴급(?=\s|$)/g, ' ');
+  }
   // 강하게 (!)
   if (/!\s*$|^\s*!/.test(s)) {
     out.strong = true;
