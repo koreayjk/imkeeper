@@ -10,6 +10,7 @@ AI 할 일 비서 앱. 사용자(Moses)는 한국어로 대화하고, 짧고 구
   - `biseo` — /ai, /notify, /call(꺼 둠), /delete-account, /cron (pg_cron 5분마다). verify_jwt 켬, `import_map_path: deno.json`
   - `biseo-sort` — ✨ AI 정리 (Haiku). verify_jwt 끔, 로그인 토큰 직접 확인
   - `biseo-tcs` — TCS 제출 현황 + /cron (pg_cron `biseo-tcs-every-5min`, x-cron-secret = `biseo_config.cron_secret`)
+  - `biseo-routine` — 맞춤 루틴(말로 정한 "매일 ○시에 ○○ 알려줘"를 AI가 웹 검색으로 실행). /parse /run /cron(pg_cron `biseo-routine-every-5min`, x-cron-secret) /probe. verify_jwt 끔. 표 `biseo_routines`
   - `biseo-hook` — Vapi 통화 결과 (전화 비서 꺼 둠)
   - 공용 코드 `supabase/functions/_shared` 는 `scripts/sync-shared.sh` 로 `src/`(types·dates·logic·scheduler)에서 복사
 - 비밀값: `ANTHROPIC_API_KEY` (있음). Vapi 키들은 필요 없음.
@@ -33,6 +34,8 @@ AI 할 일 비서 앱. 사용자(Moses)는 한국어로 대화하고, 짧고 구
 - 🚩긴급 · 하위 항목 · 미리 알림(early) — `src/types.ts`, `src/scheduler.ts`, `src/ui/EditSheet.tsx`, `src/ui/TaskRow.tsx`
 - 빠른 추가: `imbiseo://add?text=…`, 잠금화면 위젯 `src/widgets/QuickAddWidget.tsx`, 안내 `src/ui/QuickGuideSheet.tsx`
 - TCS 제출 현황 `src/ui/TcsSheet.tsx`, `src/tcs.ts`
+- 맞춤 루틴 `src/ui/RoutinesSheet.tsx`, `src/routines.ts` · 중요도 매트릭스 `src/ui/MatrixSheet.tsx`, `src/eisenhower.ts`
+- 주의: 동아·조선·중앙·한겨레·연합·매경은 AI 크롤러를 막아 루틴에서 직접 못 읽음 (경향·한국경제·KBS·SBS·뉴시스는 가능)
 - AI 전화 비서: `src/config.ts` 의 `CALLS_ENABLED = false` 로 숨김
 
 ## 클라우드(Claude Code on the web)에서 작업할 때

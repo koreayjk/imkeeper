@@ -98,8 +98,22 @@ async function runRoutine(instruction: string, web: boolean, today: string, doma
   const messages: { role: string; content: unknown }[] = [{ role: 'user', content: `오늘: ${today}\n요청: ${instruction}` }];
   let searches = 0;
   const sources: { title: string; url: string }[] = [];
+  let blockedNote = '';
   for (let round = 0; round < 5; round++) {
-    const out = await claude({ max_tokens: 2500, system: RUN_SYSTEM, messages, tools, tool_choice: { type: 'auto' } });
+    let out;
+    try {
+      out = await claude({ max_tokens: 2500, system: RUN_SYSTEM, messages, tools, tool_choice: { type: 'auto' } });
+    } catch (e) {
+      // 지정한 사이트가 AI 접근을 막아 둔 경우: 사이트 지정 없이 다시 찾고, 그 사실을 알려줌
+      if (domains.length && /not accessible to our user agent/.test(String(e))) {
+        domains = [];
+        blockedNote = '\n\n※ 지정하신 사이트는 AI가 직접 읽을 수 없어서, 다른 매체가 전한 같은 소식으로 찾았어요.';
+        tools[0] = { type: 'web_search_20250305', name: 'web_search', max_uses: 4 };
+        round--;
+        continue;
+      }
+      throw e;
+    }
     const blocks = (out.content ?? []) as Block[];
     for (const b of blocks) {
       if (b.type === 'server_tool_use') searches++;
@@ -112,6 +126,7 @@ async function runRoutine(instruction: string, web: boolean, today: string, doma
     if (d?.input) {
       const i = d.input as { push_title?: string; push_body?: string; message?: string };
       let message = String(i.message ?? text ?? '').slice(0, 3000);
+      message += blockedNote;
       if (sources.length && !/https?:\/\//.test(message)) message += '\n\n출처\n' + sources.slice(0, 5).map((s) => `- ${s.title} ${s.url}`).join('\n');
       return { push_title: String(i.push_title ?? '📌 맞춤 루틴').slice(0, 40), push_body: String(i.push_body ?? '').slice(0, 160), message, searches };
     }
@@ -119,7 +134,7 @@ async function runRoutine(instruction: string, web: boolean, today: string, doma
       messages.push({ role: 'assistant', content: out.content });
       continue;
     }
-    if (text) return { push_title: '📌 맞춤 루틴', push_body: text.replace(/\s+/g, ' ').slice(0, 120), message: text.slice(0, 3000), searches };
+    if (text) return { push_title: '📌 맞춤 루틴', push_body: text.replace(/\s+/g, ' ').slice(0, 120), message: (text + blockedNote).slice(0, 3000), searches };
     throw new Error('AI 응답 형식 오류');
   }
   throw new Error('AI가 시간 안에 끝내지 못했어요');
@@ -192,6 +207,17 @@ Deno.serve(async (req) => {
       if (!cfg?.v || req.headers.get('x-cron-secret') !== cfg.v) return json({ error: 'forbidden' }, 403);
       if (path.endsWith('/cron')) return await handleCron(db);
       const t0 = Date.now();
+      const sites = new URL(req.url).searchParams.get('sites');
+      if (sites) {
+        const res: Record<string, string> = {};
+        for (const d of sites.split(',').slice(0, 12)) {
+          try {
+            await claude({ max_tokens: 30, messages: [{ role: 'user', content: '안녕' }], tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 1, allowed_domains: [d] }] });
+            res[d] = 'ok';
+          } catch (e) { res[d] = /not accessible/.test(String(e)) ? 'blocked' : String(e).slice(0, 80); }
+        }
+        return json({ sites: res });
+      }
       try {
         const out = await runRoutine('동아일보(donga.com)의 오늘 주요 뉴스 중 중요한 5개를 골라 제목과 한 줄 요약, 링크로 알려줘.', true, new Date().toISOString().slice(0, 10), ['donga.com']);
         return json({ ok: true, ms: Date.now() - t0, searches: out.searches, push_title: out.push_title, push_body: out.push_body, message: out.message });
