@@ -23,9 +23,9 @@ AI 할 일 비서 앱. 사용자(Moses)는 한국어로 대화하고, 짧고 구
 - **TCS 저장소 작업은 묻지 말고 main 에 바로 올리기** (사용자 지시)
 
 ## 웹판 (시험용)
-- `npx expo export -p web && python3 scripts/build-web.py ../imessenger/biseo/index.html` → imessenger 저장소 main 에 올리면
-  `https://koreayjk.github.io/imessenger/biseo/` 로 배포됨 (GitHub Pages)
-- 개인정보·약관: `docs/legal.html` → 같은 곳 `biseo/legal.html` (`src/config.ts` 의 `LEGAL_URL`)
+- `npx expo export -p web && python3 scripts/build-web.py docs/app/index.html` → 이 저장소 main 에 올리면
+  `https://koreayjk.github.io/imkeeper/app/` 로 배포됨 (GitHub Pages: Settings › Pages › main / `docs`)
+- 개인정보·약관: `docs/legal.html` → `https://koreayjk.github.io/imkeeper/legal.html` (`src/config.ts` 의 `LEGAL_URL`)
 
 ## 주요 기능 위치
 - 빠른 입력 `src/ui/QuickAdd.tsx` (+ `src/parse.ts`: 날짜·시간·「긴급」·「!」·`#그룹`·`@이름`)
@@ -41,7 +41,6 @@ AI 할 일 비서 앱. 사용자(Moses)는 한국어로 대화하고, 짧고 구
 - iOS 빌드: `npx eas-cli build -p ios --profile production --non-interactive` → `npx eas-cli submit -p ios --latest --non-interactive`
   - 첫 빌드 전에 Apple 인증서를 한 번 만들어 둬야 함: expo.dev › 프로젝트 › Credentials 에서 App Store Connect API 키(.p8) 등록, 또는 Mac에서 첫 빌드 1회
 - 폰 확인은 TestFlight. 코드만 바뀐 작은 수정은 `npx eas-cli update` (OTA)
-- TCS 저장소(koreayjk/imessenger) 웹판은 `biseo/index.html` 을 그 저장소 main 에 올리면 배포됨
 
 ## 확인 명령
 ```
