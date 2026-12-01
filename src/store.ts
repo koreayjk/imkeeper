@@ -64,7 +64,8 @@ export function mergeRows(s: State, rows: Row[]): State {
   let settings = s.settings;
   for (const r of rows) {
     if (r.kind === 'settings') {
-      if (!r.deleted && r.updated_at > (settings.updatedAt ?? 0)) settings = { ...DEFAULT_SETTINGS, ...(r.data as Settings), updatedAt: r.updated_at };
+      // 저장한 장소(places)는 기기 안에서만 씀: 서버 값으로 덮어쓰지 않고 이 기기 것을 유지
+      if (!r.deleted && r.updated_at > (settings.updatedAt ?? 0)) settings = { ...DEFAULT_SETTINGS, ...(r.data as Settings), places: settings.places, updatedAt: r.updated_at };
       continue;
     }
     const list: (Task | Group)[] = r.kind === 'task' ? tasks : groups;
@@ -228,7 +229,7 @@ export function useStore(userId: string | null) {
           ...s.tasks.filter((t) => ts(t) > s.lastPushedAt).map((t) => ({ id: t.id, kind: 'task' as Kind, data: t, deleted: false, updated_at: ts(t) })),
           ...s.groups.filter((g) => ts(g) > s.lastPushedAt).map((g) => ({ id: g.id, kind: 'group' as Kind, data: g, deleted: false, updated_at: ts(g) })),
           ...((s.settings.updatedAt ?? 0) > s.lastPushedAt
-            ? [{ id: 'settings', kind: 'settings' as Kind, data: s.settings, deleted: false, updated_at: s.settings.updatedAt ?? 0 }]
+            ? [{ id: 'settings', kind: 'settings' as Kind, data: { ...s.settings, places: undefined }, deleted: false, updated_at: s.settings.updatedAt ?? 0 }] // 장소는 서버로 보내지 않음
             : []),
           ...Object.entries(s.tombstones)
             .filter(([, v]) => v.at > s.lastPushedAt)

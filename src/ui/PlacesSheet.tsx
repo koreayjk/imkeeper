@@ -105,7 +105,7 @@ export function PlacesSheet({ visible, places, tasks, onChange, onClose }: Props
               </View>
             </>
           ) : (
-            <Text style={s.small}>장소 저장과 알림은 아이폰 앱에서 할 수 있어요. 아이폰에서 저장한 장소는 여기서도 할 일에 고를 수 있어요.</Text>
+            <Text style={s.small}>장소 저장과 알림은 아이폰 앱에서만 할 수 있어요. 저장한 장소는 그 기기 안에만 보관돼요.</Text>
           )}
           {!!msg && <Text style={[s.small, { color: C.accent }]}>{msg}</Text>}
         </View>

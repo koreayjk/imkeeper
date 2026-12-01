@@ -1,6 +1,6 @@
 // 장소 알림: 저장한 장소에 도착하거나 떠날 때 그 장소의 할 일을 알려줌.
 // 위치는 폰 안에서만 쓰고 서버로 보내지 않음. (iOS는 장소 20곳까지 동시에 지켜봄)
-import { Platform } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
@@ -60,12 +60,43 @@ if (PLACES_OK) {
   });
 }
 
+const DISCLOSED_KEY = 'imbiseo:loc-disclosed';
+
+/** 위치 권한을 처음 묻기 전에, 무엇을 왜 쓰는지 먼저 알려줌 (앱스토어·구글플레이 심사 요건) */
+async function confirmDisclosure(): Promise<boolean> {
+  try {
+    if (await AsyncStorage.getItem(DISCLOSED_KEY)) return true;
+  } catch {
+    // 저장소를 못 읽어도 안내는 보여줌
+  }
+  const ok = await new Promise<boolean>((resolve) =>
+    Alert.alert(
+      '장소 알림을 위해 위치를 써요',
+      '• 저장한 장소에 도착하거나 떠날 때 알려드리려고, 앱을 닫아 두어도 위치를 확인해요.\n' +
+        '• 장소 알림을 걸어 둔 할 일이 있을 때만 확인해요.\n' +
+        '• 위치와 저장한 장소는 이 기기 안에서만 쓰고, 서버로 보내지 않아요.\n' +
+        '• 설정에서 언제든 끌 수 있어요.\n\n' +
+        "다음 화면에서 위치 권한을 '항상 허용'으로 골라 주세요.",
+      [
+        { text: '나중에', style: 'cancel', onPress: () => resolve(false) },
+        { text: '계속', onPress: () => resolve(true) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) },
+    ),
+  );
+  if (ok) await AsyncStorage.setItem(DISCLOSED_KEY, '1').catch(() => {});
+  return ok;
+}
+
 export type PlacePermission = 'always' | 'foreground' | 'denied';
 
 export async function placePermission(ask: boolean): Promise<PlacePermission> {
   if (!PLACES_OK) return 'denied';
   let fg = await Location.getForegroundPermissionsAsync();
-  if (!fg.granted && ask && fg.canAskAgain) fg = await Location.requestForegroundPermissionsAsync();
+  if (!fg.granted && ask && fg.canAskAgain) {
+    if (!(await confirmDisclosure())) return 'denied';
+    fg = await Location.requestForegroundPermissionsAsync();
+  }
   if (!fg.granted) return 'denied';
   let bg = await Location.getBackgroundPermissionsAsync();
   if (!bg.granted && ask && bg.canAskAgain) bg = await Location.requestBackgroundPermissionsAsync();
@@ -86,8 +117,7 @@ export async function hereNow(): Promise<{ lat: number; lng: number; label?: str
 }
 
 export async function findAddress(q: string): Promise<{ lat: number; lng: number } | null> {
-  if (!PLACES_OK || !q.trim()) return null;
-  await placePermission(true);
+  if (!PLACES_OK || !q.trim()) return null; // 주소 찾기는 위치 권한이 필요 없음
   const [r] = await Location.geocodeAsync(q.trim());
   return r ? { lat: r.latitude, lng: r.longitude } : null;
 }
