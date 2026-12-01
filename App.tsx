@@ -36,6 +36,7 @@ import { TcsSheet } from './src/ui/TcsSheet';
 import { QuickGuideSheet } from './src/ui/QuickGuideSheet';
 import { SortSheet } from './src/ui/SortSheet';
 import { MatrixSheet } from './src/ui/MatrixSheet';
+import { RoutinesSheet } from './src/ui/RoutinesSheet';
 import { importantOf, Quad } from './src/eisenhower';
 import { calendarAllowed, useCalendarEvents } from './src/calendar';
 import { syncGeofences } from './src/places';
@@ -150,6 +151,7 @@ function Main() {
   const [callsOpen, setCallsOpen] = useState(false);
   const [tcsOpen, setTcsOpen] = useState(false);
   const [matrixOpen, setMatrixOpen] = useState(false);
+  const [routinesOpen, setRoutinesOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [sortText, setSortText] = useState<string | null>(null);
   const [callFocus, setCallFocus] = useState<string | null>(null);
@@ -517,6 +519,7 @@ function Main() {
               onCalls={CALLS_ENABLED ? () => setCallsOpen(true) : undefined}
               onTcs={() => setTcsOpen(true)}
               onMatrix={() => setMatrixOpen(true)}
+              onRoutines={() => setRoutinesOpen(true)}
               onQuickGuide={() => setGuideOpen(true)}
             />
           )}
@@ -650,6 +653,15 @@ function Main() {
           }
           if (fresh.length) store.setGroups((gs) => [...gs, ...fresh]);
           return out;
+        }}
+      />
+      <RoutinesSheet
+        visible={routinesOpen}
+        loggedIn={!!userId}
+        onClose={() => setRoutinesOpen(false)}
+        onLogin={() => {
+          setRoutinesOpen(false);
+          setTimeout(() => setAccountOpen(true), 350);
         }}
       />
       <MatrixSheet
