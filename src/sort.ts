@@ -6,6 +6,8 @@ import type { Draft, Group, Repeat, Task } from './types';
 export interface SortItem {
   title: string;
   group: string;
+  /** 기존 그룹에 안 맞을 때 AI가 제안하는 넓은 영역의 새 그룹 이름 */
+  newGroup?: string;
   repeat: Repeat;
   date?: string;
   time?: string;
@@ -46,6 +48,20 @@ export const aiRegroup = (tasks: Task[], groups: Group[]) =>
     tasks: tasks.map((t) => ({ id: t.id, title: t.title, note: t.note })),
     today: dateKey(Date.now()),
   }).then((r) => r.moves);
+
+export interface Organized {
+  groups: string[];
+  assign: { id: string; group: string }[];
+}
+
+/** 전체 분류를 5~8개 균형 잡힌 그룹으로 새로 제안 */
+export const aiOrganize = (tasks: Task[], groups: Group[]) =>
+  call<Organized>({
+    mode: 'organize',
+    groups: groups.map((g) => ({ id: g.id, name: g.name })),
+    tasks: tasks.map((t) => ({ id: t.id, title: t.title, note: t.note, group: groups.find((g) => g.id === t.groupId)?.name ?? '' })),
+    today: dateKey(Date.now()),
+  });
 
 let n = 0;
 const sid = () => `s${Date.now().toString(36)}${(n++).toString(36)}`;

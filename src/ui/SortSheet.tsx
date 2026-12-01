@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { aiRegroup, aiSort, SortItem, toDraft } from '../sort';
+import { aiOrganize, aiRegroup, aiSort, Organized, SortItem, toDraft } from '../sort';
 import { fmtDay, fmtHHMM, parseDateKey } from '../dates';
 import { repeatLabel } from '../logic';
 import type { Draft, Group, Task } from '../types';
@@ -17,9 +17,11 @@ interface Props {
   onLogin: () => void;
   onAddMany: (drafts: Draft[]) => void;
   onMove: (moves: { id: string; groupId: string }[]) => void;
+  /** 새 그룹 이름들 → 만들어서 이름→id 돌려줌 (이미 있으면 그 id) */
+  onEnsureGroups: (names: string[]) => Record<string, string>;
 }
 
-type Card = SortItem & { on: boolean; groupId: string };
+type Card = SortItem & { on: boolean; groupId: string; useNew: boolean };
 
 export function SortSheet(p: Props) {
   const [text, setText] = useState('');
@@ -27,6 +29,7 @@ export function SortSheet(p: Props) {
   const [err, setErr] = useState<string | null>(null);
   const [cards, setCards] = useState<Card[] | null>(null);
   const [moves, setMoves] = useState<{ id: string; groupId: string; on: boolean }[] | null>(null);
+  const [plan, setPlan] = useState<Organized | null>(null);
   const now = Date.now();
 
   useEffect(() => {
@@ -34,6 +37,7 @@ export function SortSheet(p: Props) {
     setText(p.initialText ?? '');
     setCards(null);
     setMoves(null);
+    setPlan(null);
     setErr(null);
   }, [p.visible]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -47,7 +51,7 @@ export function SortSheet(p: Props) {
     try {
       const items = await aiSort(text, p.groups);
       if (!items.length) setErr('할 일을 찾지 못했어요. 조금만 더 적어 주세요.');
-      setCards(items.map((x) => ({ ...x, on: true, groupId: groupOf(x.group) })));
+      setCards(items.map((x) => ({ ...x, on: true, groupId: x.group ? groupOf(x.group) : '', useNew: !x.group && !!x.newGroup })));
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -75,8 +79,27 @@ export function SortSheet(p: Props) {
     }
   };
 
+  const organize = async () => {
+    const mine = p.tasks.filter((t) => !t.spaceId);
+    if (mine.length < 4) return setErr('할 일이 4개 이상 있을 때 분류를 새로 정리할 수 있어요');
+    setBusy(true);
+    setErr(null);
+    setCards(null);
+    setMoves(null);
+    try {
+      setPlan(await aiOrganize(mine.slice(0, 150), p.groups.filter((g) => !g.spaceId)));
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const planCounts = (plan?.groups ?? []).map((name) => ({ name, n: (plan?.assign ?? []).filter((a) => a.group === name).length, isNew: !p.groups.some((g) => g.name === name) }));
+
   const set = (i: number, patch: Partial<Card>) => setCards((cs) => cs!.map((c, j) => (j === i ? { ...c, ...patch } : c)));
   const picked = (cards ?? []).filter((c) => c.on && c.title.trim());
+  const newNames = [...new Set(picked.filter((c) => c.useNew && c.newGroup).map((c) => c.newGroup!))];
   const pickedMoves = (moves ?? []).filter((m) => m.on);
 
   const whenOf = (c: Card) =>
@@ -133,8 +156,9 @@ export function SortSheet(p: Props) {
                     </Pressable>
                   </View>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 6 }} keyboardShouldPersistTaps="always">
+                    {!!c.newGroup && <Chip small label={`＋ ${c.newGroup}`} active={c.useNew} color={C.ink} onPress={() => set(i, { useNew: true })} />}
                     {p.groups.map((gr) => (
-                      <Chip key={gr.id} small label={gr.name} active={gr.id === c.groupId} color={gr.color} onPress={() => set(i, { groupId: gr.id })} />
+                      <Chip key={gr.id} small label={gr.name} active={!c.useNew && gr.id === c.groupId} color={gr.color} onPress={() => set(i, { groupId: gr.id, useNew: false })} />
                     ))}
                   </ScrollView>
                   <Text style={s.meta}>
@@ -167,7 +191,25 @@ export function SortSheet(p: Props) {
               </View>
             )}
 
-            {!cards && !moves && (
+            {plan && (
+              <View style={s.card}>
+                <Text style={s.cardTitle}>이렇게 {plan.groups.length}개 분류로 정리할까요?</Text>
+                <Text style={s.small}>너무 잘게 나누지도, 너무 뭉치지도 않게 묶었어요.</Text>
+                {planCounts.map((g) => (
+                  <View key={g.name} style={s.moveRow}>
+                    <Text style={[s.moveText, { fontWeight: '700' }]}>{g.name}{g.isNew ? '  ✨새 그룹' : ''}</Text>
+                    <Text style={s.small}>{g.n}개</Text>
+                  </View>
+                ))}
+              </View>
+            )}
+
+            {!cards && !moves && !plan && (
+              <Pressable onPress={organize} disabled={busy} style={{ alignSelf: 'center', padding: 10 }}>
+                <Text style={[s.small, { color: C.coral, fontWeight: '600' }]}>내 업무 전체 분류 새로 정리하기 ›</Text>
+              </Pressable>
+            )}
+            {!cards && !moves && !plan && (
               <Pressable onPress={regroup} disabled={busy} style={{ alignSelf: 'center', padding: 10 }}>
                 <Text style={[s.small, { color: C.coral, fontWeight: '600' }]}>이미 있는 할 일도 그룹 다시 나누기 ›</Text>
               </Pressable>
@@ -175,17 +217,22 @@ export function SortSheet(p: Props) {
           </>
         )}
       </ScrollView>
-      {(picked.length > 0 || pickedMoves.length > 0) && (
+      {(picked.length > 0 || pickedMoves.length > 0 || !!plan) && (
         <View style={s.footer}>
           <Pressable
             style={s.dark}
             onPress={() => {
-              if (cards) p.onAddMany(picked.map((c) => toDraft({ ...c, title: c.title.trim() }, c.groupId)));
-              else p.onMove(pickedMoves.map(({ id, groupId }) => ({ id, groupId })));
+              if (plan) {
+                const ids = p.onEnsureGroups(plan.groups);
+                p.onMove(plan.assign.filter((a) => ids[a.group]).map((a) => ({ id: a.id, groupId: ids[a.group] })));
+              } else if (cards) {
+                const ids = p.onEnsureGroups(newNames);
+                p.onAddMany(picked.map((c) => toDraft({ ...c, title: c.title.trim() }, c.useNew && c.newGroup ? ids[c.newGroup] ?? c.groupId : c.groupId || p.groups[0]?.id || '')));
+              } else p.onMove(pickedMoves.map(({ id, groupId }) => ({ id, groupId })));
               p.onClose();
             }}
           >
-            <Text style={s.darkText}>{cards ? `${picked.length}개 추가` : `${pickedMoves.length}개 그룹 바꾸기`}</Text>
+            <Text style={s.darkText}>{plan ? '이 분류로 정리하기' : cards ? `${picked.length}개 추가` : `${pickedMoves.length}개 그룹 바꾸기`}</Text>
           </Pressable>
         </View>
       )}

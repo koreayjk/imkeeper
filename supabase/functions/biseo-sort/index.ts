@@ -36,7 +36,8 @@ const SYSTEM_ADD = `당신은 할 일 정리 비서입니다. 사용자가 대�
 규칙:
 - 한 문장에 여러 일이 섞여 있으면 각각 나눕니다. 다만 한 가지 일을 위한 준비물·단계는 따로 나누지 말고 subtasks 로 넣습니다. (예: "수련회 장소 알아보고 간식 차량 챙기기" → 제목 "수련회 준비", 하위 항목 장소·간식·차량)
 - title 은 짧은 명사형 한국어 (10~20자). 날짜·시간·'급함' 같은 말은 제목에서 뺍니다.
-- group 은 주어진 그룹 이름 중 가장 맞는 것을 그대로 씁니다. 정말 맞는 게 없으면 빈 문자열.
+- group 은 주어진 그룹 이름 중 가장 맞는 것을 그대로 씁니다. 그룹은 너무 잘게 나누면 관리가 어렵고 너무 뭉치면 쓸모가 없습니다. 전체 5~8개가 적당하니, 조금이라도 맞는 기존 그룹이 있으면 반드시 그걸 씁니다.
+- 기존 그룹 어디에도 정말 안 맞을 때만 group 은 빈 문자열로 두고 newGroup 에 새 그룹 이름을 씁니다. 새 이름은 2~6자의 넓은 영역 이름(예: '교회·사역', '가정', '학교')이며, 세부 주제(예: '수련회 간식')는 안 됩니다. 이번 글에서 새 이름이 필요한 일이 여럿이면 같은 이름을 재사용합니다.
 - 날짜는 오늘 기준으로 YYYY-MM-DD. '금요일까지' = 다가오는 금요일. '다음주 화요일' = 다음 주의 화요일. 날짜를 말하지 않았으면 비웁니다.
 - 시간은 24시간 HH:MM. '2시' 처럼 오전·오후 말이 없으면 업무 시간(오후)으로 봅니다(8~11시는 오전).
 - 반복: '매일' daily(+weekdays), '매주 X요일' weekly(+weekday 0=일..6=토), '매월 N일' monthly(+monthDay). 아니면 once.
@@ -57,6 +58,7 @@ const ADD_TOOL = {
           properties: {
             title: { type: 'string' },
             group: { type: 'string' },
+            newGroup: { type: 'string', description: '기존 그룹에 안 맞을 때만: 넓은 영역의 새 그룹 이름(2~6자)' },
             repeat: { type: 'string', enum: ['once', 'daily', 'weekly', 'monthly'] },
             date: { type: 'string' },
             time: { type: 'string' },
@@ -89,6 +91,30 @@ const REGROUP_TOOL = {
   },
 };
 
+const cleanName = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 12);
+
+const SYSTEM_ORGANIZE = `당신은 할 일 분류 정리 비서입니다. 사용자의 할 일 전체를 보고 '그룹(분류)' 구조를 제안합니다.
+원칙: 사람이 한눈에 파악할 수 있는 개수로.
+- 최종 그룹은 5~8개 (할 일이 15개 미만이면 3~5개). 10개를 넘기지 않습니다.
+- 한 그룹에 최소 2개 이상의 할 일이 있어야 합니다. 할 일이 1개뿐인 그룹은 가까운 그룹과 합칩니다.
+- 한 그룹이 전체의 40%를 넘으면 의미가 다른 덩어리로 나눕니다.
+- 그룹 이름은 2~6자의 넓은 영역 이름(예: '설교·강의', '교회행정', '가정', '개인'). 세부 주제나 날짜는 이름에 쓰지 않습니다.
+- 지금 쓰는 그룹 이름 중 쓸 만한 건 그대로 유지합니다(이름을 불필요하게 바꾸지 않습니다).
+- 모든 할 일은 정확히 하나의 그룹에 넣습니다. id 는 목록의 [대괄호] 값 그대로.`;
+
+const ORGANIZE_TOOL = {
+  name: 'organize',
+  description: '제안하는 그룹 구조와 할 일 배정',
+  input_schema: {
+    type: 'object',
+    properties: {
+      groups: { type: 'array', items: { type: 'string' }, description: '최종 그룹 이름들' },
+      assign: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, group: { type: 'string' } }, required: ['id', 'group'] } },
+    },
+    required: ['groups', 'assign'],
+  },
+};
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
@@ -109,6 +135,38 @@ Deno.serve(async (req) => {
     const wd = WD[new Date(today + 'T12:00:00Z').getUTCDay()];
     const ctx = `오늘: ${today} (${wd}요일)\n그룹: ${groups.join(', ') || '(없음)'}`;
 
+    if (body.mode === 'organize') {
+      const list = (Array.isArray(body.tasks) ? body.tasks : []).slice(0, 150) as { id?: unknown; title?: unknown; note?: unknown; group?: unknown }[];
+      if (list.length < 4) return json({ error: '할 일이 4개 이상 있을 때 분류를 새로 정리할 수 있어요' }, 400);
+      const ids = new Set(list.map((t) => String(t.id)));
+      const lines = list.map((t) => `[${String(t.id)}] ${String(t.title ?? '').slice(0, 80)}${t.note ? ' — ' + String(t.note).slice(0, 50) : ''} (지금: ${String(t.group ?? '')})`);
+      const out = await claude<{ groups: string[]; assign: { id: string; group: string }[] }>(
+        SYSTEM_ORGANIZE, `오늘: ${today}\n지금 그룹: ${groups.join(', ') || '(없음)'}\n\n할 일 ${list.length}개:\n${lines.join('\n')}`, ORGANIZE_TOOL,
+      );
+      // 검증: 알 수 없는 id·그룹 버리기, 이름 정리, 10개 제한
+      const names = [...new Set((out.groups ?? []).map(cleanName).filter(Boolean))].slice(0, 10);
+      const assigned = new Map<string, string>();
+      for (const a of out.assign ?? []) {
+        const g = cleanName(a.group);
+        if (ids.has(String(a.id)) && names.includes(g) && !assigned.has(String(a.id))) assigned.set(String(a.id), g);
+      }
+      // 배정 못 받은 일은 지금 그룹 유지(이름이 후보에 있으면) 아니면 마지막 그룹
+      for (const t of list) {
+        const id = String(t.id);
+        if (!assigned.has(id)) assigned.set(id, names.includes(String(t.group)) ? String(t.group) : names[names.length - 1] ?? '');
+      }
+      // 1개짜리 그룹은 가장 큰 그룹으로 합침 (할 일이 충분할 때)
+      const count = () => { const m = new Map<string, number>(); for (const g of assigned.values()) m.set(g, (m.get(g) ?? 0) + 1); return m; };
+      if (list.length >= 8) {
+        let m = count();
+        const biggest = [...m.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+        for (const [g, n] of m) if (n < 2 && g !== biggest) for (const [id, gg] of assigned) if (gg === g) assigned.set(id, biggest!);
+        m = count();
+        for (let i = names.length - 1; i >= 0; i--) if (!m.has(names[i])) names.splice(i, 1);
+      }
+      return json({ groups: names, assign: [...assigned].map(([id, group]) => ({ id, group })).filter((a) => a.group) });
+    }
+
     if (body.mode === 'regroup') {
       const tasks = (Array.isArray(body.tasks) ? body.tasks : []).slice(0, 120)
         .map((t: { id?: unknown; title?: unknown; note?: unknown }) => `[${String(t.id)}] ${String(t.title ?? '').slice(0, 80)}${t.note ? ' — ' + String(t.note).slice(0, 60) : ''}`);
@@ -127,6 +185,7 @@ Deno.serve(async (req) => {
     const items = (out.items ?? []).slice(0, 20).map((x) => ({
       title: String(x.title ?? '').trim().slice(0, 80),
       group: groups.includes(String(x.group)) ? String(x.group) : '',
+      newGroup: groups.includes(String(x.group)) ? '' : cleanName(x.newGroup),
       repeat: ['once', 'daily', 'weekly', 'monthly'].includes(String(x.repeat)) ? x.repeat : 'once',
       date: ok(x.date, /^\d{4}-\d{2}-\d{2}$/),
       time: ok(x.time, /^\d{2}:\d{2}$/),

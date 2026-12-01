@@ -19,6 +19,8 @@ export function CalendarScreen({ tasks, groups, now, onOpen, showCalendar, onEna
   const today = startOfDay(now);
   const [weekOffset, setWeekOffset] = useState(0);
   const [day, setDay] = useState(today);
+  // 'week' = 1주일을 한눈에, 'day' = 하루씩 자세히
+  const [mode, setMode] = useState<'week' | 'day'>('week');
   const ws = addDays(weekStart(now), weekOffset * 7);
   const days = Array.from({ length: 7 }, (_, i) => addDays(ws, i));
   const events = useCalendarEvents(showCalendar, ws, addDays(ws, 7));
@@ -41,6 +43,24 @@ export function CalendarScreen({ tasks, groups, now, onOpen, showCalendar, onEna
     return out.sort((a, b) => Number(a.hasTime ? 0 : 1) - Number(b.hasTime ? 0 : 1) || a.at - b.at);
   }, [tasks, day, now]);
 
+  const week = useMemo(
+    () =>
+      days.map((d) => {
+        const rows: { task: Task; hasTime: boolean; done: boolean; overdue: boolean; at: number }[] = [];
+        for (const t of tasks) {
+          for (const o of occurrencesBetween(t, d, d)) {
+            if (o.dayStart !== d) continue;
+            const done = t.done[o.key] !== undefined;
+            rows.push({ task: t, hasTime: o.hasTime, done, overdue: !done && o.dueAt < now, at: o.dueAt });
+          }
+        }
+        rows.sort((a, b) => Number(a.done) - Number(b.done) || Number(a.hasTime ? 0 : 1) - Number(b.hasTime ? 0 : 1) || a.at - b.at);
+        return rows;
+      }),
+    [tasks, ws, now], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const weekOpen = week.reduce((n, r) => n + r.filter((x) => !x.done).length, 0);
+
   const first = new Date(ws);
   const last = new Date(addDays(ws, 6));
 
@@ -56,6 +76,59 @@ export function CalendarScreen({ tasks, groups, now, onOpen, showCalendar, onEna
         </View>
       </View>
 
+      <View style={s.modes}>
+        {(['week', 'day'] as const).map((m) => (
+          <Pressable key={m} onPress={() => setMode(m)} style={[s.mode, mode === m && { backgroundColor: C.ink }]} accessibilityRole="tab" accessibilityState={{ selected: mode === m }}>
+            <Text style={[s.modeText, mode === m && { color: '#fff' }]}>{m === 'week' ? '주간 한눈에' : '하루씩'}</Text>
+          </Pressable>
+        ))}
+        {mode === 'week' && <Text style={s.weekCount}>이번 주 할 일 {weekOpen}개</Text>}
+      </View>
+
+      {mode === 'week' ? (
+        <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, gap: 8 }}>
+          {days.map((d, i) => {
+            const isToday = d === today;
+            const evs = dayEvents(d);
+            const rows = week[i];
+            return (
+              <View key={d} style={[s.wDay, isToday && { borderColor: C.ink, borderWidth: 1.5 }]}>
+                <Pressable onPress={() => { setDay(d); setMode('day'); }} style={s.wHead} accessibilityLabel={`${new Date(d).getMonth() + 1}월 ${new Date(d).getDate()}일 자세히`}>
+                  <Text style={[s.wDate, isToday && { color: C.dangerText }]}>{WD[new Date(d).getDay()]} {new Date(d).getDate()}</Text>
+                  {isToday && <Text style={s.wToday}>오늘</Text>}
+                  <Text style={s.wN}>{rows.length + evs.length ? `${rows.filter((r) => !r.done).length}개` : ''}</Text>
+                </Pressable>
+                {rows.length + evs.length === 0 && <Text style={s.wEmpty}>비어 있어요</Text>}
+                {evs.map((e) => (
+                  <View key={e.id + e.start} style={s.wRow}>
+                    <View style={[s.wDot, { backgroundColor: e.color ?? C.sub }]} />
+                    <Text style={s.wTime}>{e.allDay ? '종일' : fmtTime(e.start)}</Text>
+                    <Text style={[s.wTitle, { color: C.sub2 }]} numberOfLines={1}>📅 {e.title}</Text>
+                  </View>
+                ))}
+                {rows.map(({ task, hasTime, done, overdue }) => {
+                  const g = groups.find((x) => x.id === task.groupId);
+                  return (
+                    <Pressable key={task.id} onPress={() => onOpen(task)} style={s.wRow}>
+                      <View style={[s.wDot, { backgroundColor: g?.color ?? C.sub }]} />
+                      <Text style={s.wTime}>{hasTime ? fmtHHMM(task.time!).replace('오전 ', '').replace('오후 ', '') : '종일'}</Text>
+                      <Text style={[s.wTitle, done && { color: C.sub, textDecorationLine: 'line-through' }, overdue && { color: C.dangerText, fontWeight: '600' }]} numberOfLines={1}>
+                        {task.urgent ? '🚩 ' : ''}{task.title}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            );
+          })}
+          <View style={s.legend}>
+            {groups.filter((g) => week.some((r) => r.some((x) => x.task.groupId === g.id))).map((g) => (
+              <View key={g.id} style={s.legendItem}><View style={[s.wDot, { backgroundColor: g.color }]} /><Text style={s.evSub}>{g.name}</Text></View>
+            ))}
+          </View>
+        </ScrollView>
+      ) : (
+      <>
       <View style={s.strip}>
         {days.map((d, i) => {
           const on = d === day;
@@ -110,6 +183,8 @@ export function CalendarScreen({ tasks, groups, now, onOpen, showCalendar, onEna
           <Text style={s.note}>구글 캘린더가 안 보이면: 아이폰 설정 › 캘린더 › 계정에서 구글 계정을 추가하세요.</Text>
         )}
       </ScrollView>
+      </>
+      )}
     </View>
   );
 }
@@ -137,4 +212,20 @@ const s = StyleSheet.create({
   enableTitle: { fontSize: 15, fontWeight: '600', color: C.text },
   enableSub: { fontSize: 13, color: C.sub2, lineHeight: 19 },
   note: { textAlign: 'center', color: C.sub, fontSize: 12, marginTop: 12 },
+  modes: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, paddingBottom: 10 },
+  mode: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 16, backgroundColor: C.card },
+  modeText: { fontSize: 13, fontWeight: '600', color: C.text },
+  weekCount: { marginLeft: 'auto', fontSize: 12.5, color: C.sub2 },
+  wDay: { backgroundColor: '#fff', borderRadius: 14, paddingVertical: 8, paddingHorizontal: 12, gap: 2, borderWidth: 1.5, borderColor: 'transparent' },
+  wHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 },
+  wDate: { fontSize: 14.5, fontWeight: '700', color: C.text },
+  wToday: { fontSize: 11, fontWeight: '700', color: '#fff', backgroundColor: C.ink, borderRadius: 8, paddingHorizontal: 6, paddingVertical: 1, overflow: 'hidden' },
+  wN: { marginLeft: 'auto', fontSize: 12, color: C.sub2 },
+  wEmpty: { fontSize: 12.5, color: C.sub, paddingVertical: 2 },
+  wRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 5, minHeight: 30 },
+  wDot: { width: 8, height: 8, borderRadius: 4 },
+  wTime: { width: 40, fontSize: 12, color: C.sub },
+  wTitle: { flex: 1, fontSize: 14, color: C.text },
+  legend: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingTop: 6, paddingHorizontal: 4 },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
 });

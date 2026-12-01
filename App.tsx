@@ -7,8 +7,8 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Notifications from 'expo-notifications';
 import * as Haptics from 'expo-haptics';
 
-import { useStore } from './src/store';
-import { Draft, isMine, Task } from './src/types';
+import { COLORS, uid, useStore } from './src/store';
+import { Draft, Group, isMine, Task } from './src/types';
 import { nameMap, notifyTeam, TeamEvent } from './src/team';
 import { Bucket, bucketOf, completeKey } from './src/logic';
 import { ACTION_DONE, ACTION_SNOOZE, ENABLED, registerDevice, scheduleAll, setupNotifications } from './src/notify';
@@ -631,6 +631,21 @@ function Main() {
         onMove={(moves) => {
           for (const m of moves) store.updateTask(m.id, (t) => ({ ...t, groupId: m.groupId, updatedAt: Date.now() }));
           showToast(`그룹 ${moves.length}개 정리했어요`);
+        }}
+        onEnsureGroups={(names) => {
+          const out: Record<string, string> = {};
+          const fresh: Group[] = [];
+          for (const name of names) {
+            const have = [...groups, ...fresh].find((g) => g.name === name && !g.spaceId);
+            if (have) out[name] = have.id;
+            else {
+              const g: Group = { id: uid(), name, color: COLORS[(groups.length + fresh.length) % COLORS.length], sort: groups.length + fresh.length, updatedAt: Date.now() };
+              fresh.push(g);
+              out[name] = g.id;
+            }
+          }
+          if (fresh.length) store.setGroups((gs) => [...gs, ...fresh]);
+          return out;
         }}
       />
       <TcsSheet
