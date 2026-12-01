@@ -6,7 +6,7 @@ import { C } from './theme';
 
 export type Tab = 'today' | 'calendar' | 'assistant' | 'team' | 'more';
 
-const TABS: { key: Tab; label: string; icon: IconName }[] = [
+export const TABS: { key: Tab; label: string; icon: IconName }[] = [
   { key: 'today', label: '오늘', icon: 'today' },
   { key: 'calendar', label: '캘린더', icon: 'calendar' },
   { key: 'assistant', label: '비서', icon: 'sparkle' },

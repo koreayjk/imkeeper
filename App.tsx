@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, KeyboardAvoidingView, Platform, Text, View } from 'react-native';
+import { AppState, KeyboardAvoidingView, Platform, Text, useWindowDimensions, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
@@ -18,6 +18,7 @@ import { AssistantSheet } from './src/ui/AssistantSheet';
 import { EditSheet } from './src/ui/EditSheet';
 import { GroupsSheet } from './src/ui/GroupsSheet';
 import { TabBar, Tab } from './src/ui/TabBar';
+import { SideNav } from './src/ui/SideNav';
 import { C } from './src/ui/theme';
 import { Item, TodayScreen } from './src/screens/TodayScreen';
 import { CalendarScreen } from './src/screens/CalendarScreen';
@@ -135,6 +136,9 @@ function Main() {
   }, []);
   const [accountOpen, setAccountOpen] = useState(false);
   const [tab, setTab] = useState<Tab>('today');
+  // 웹에서 화면이 넓으면(노트북·데스크탑) 왼쪽 메뉴 + 넓은 레이아웃
+  const { width: winW } = useWindowDimensions();
+  const desktop = Platform.OS === 'web' && winW >= 1024;
   const [aiPrompt, setAiPrompt] = useState<string | null>(null);
   const openAssistant = (prompt: string | null = null) => {
     setAiPrompt(prompt);
@@ -405,7 +409,10 @@ function Main() {
           </KeyboardAvoidingView>
         ) : (
         <>
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={{ flex: 1, flexDirection: desktop ? 'row' : 'column' }}>
+        {desktop && <SideNav tab={tab} onChange={setTab} badge={overdueCount} aiBadge={nudges.length} />}
+        <View style={{ flex: 1, flexDirection: 'row', justifyContent: 'center' }}>
+        <KeyboardAvoidingView style={desktop ? { flex: 1, maxWidth: 780 } : { flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           {tab === 'today' && (
             <TodayScreen
               items={items}
@@ -524,7 +531,14 @@ function Main() {
             />
           )}
         </KeyboardAvoidingView>
-        <TabBar tab={tab} onChange={setTab} badge={overdueCount} aiBadge={nudges.length} />
+        {desktop && tab === 'today' && (
+          <View style={{ flex: 1, maxWidth: 520, borderLeftWidth: 1, borderLeftColor: 'rgba(23,23,26,0.08)' }}>
+            <CalendarScreen tasks={tasks} groups={groups} now={now} onOpen={(task) => setEditing({ ...task })} showCalendar={settings.showCalendar} onEnableCalendar={enableCalendar} />
+          </View>
+        )}
+        </View>
+        </View>
+        {!desktop && <TabBar tab={tab} onChange={setTab} badge={overdueCount} aiBadge={nudges.length} />}
         </>
         )}
       </SafeAreaView>
