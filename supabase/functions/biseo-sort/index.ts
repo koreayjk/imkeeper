@@ -42,6 +42,7 @@ const SYSTEM_ADD = `당신은 할 일 정리 비서입니다. 사용자가 대�
 - 시간은 24시간 HH:MM. '2시' 처럼 오전·오후 말이 없으면 업무 시간(오후)으로 봅니다(8~11시는 오전).
 - 반복: '매일' daily(+weekdays), '매주 X요일' weekly(+weekday 0=일..6=토), '매월 N일' monthly(+monthDay). 아니면 once.
 - 급함·긴급·ASAP·오늘 꼭 → urgent true. 중요·절대 잊으면 안 됨 → strong true.
+- important 는 아이젠하워 매트릭스의 '중요함'입니다. 사용자의 사명·핵심 역할·사람(가족·성도·학생)·건강·장기 결과에 영향이 크면 true, 단순 심부름·잡무·남이 대신해도 되는 일이면 false 로 판단합니다. 급한 것과는 별개로 판단합니다(급해도 안 중요할 수 있음). 모든 일을 중요로 표시하지 마세요.
 - 약속·미팅·상담처럼 시간이 정해진 일은 early 에 [1440] (하루 전) 을, 마감이 있는 큰 일은 [1440] 이나 [2880] 을 넣으면 좋습니다. 작은 일은 비웁니다.
 - 할 일이 아닌 말(감정, 잡담)은 버립니다. 지어내지 않습니다.`;
 
@@ -67,6 +68,7 @@ const ADD_TOOL = {
             monthDay: { type: 'integer' },
             urgent: { type: 'boolean' },
             strong: { type: 'boolean' },
+            important: { type: 'boolean', description: '아이젠하워 중요함 (급함과 별개)' },
             subtasks: { type: 'array', items: { type: 'string' } },
             early: { type: 'array', items: { type: 'integer' } },
             note: { type: 'string', description: '원문에 있던 세부 내용 중 제목에 못 넣은 것 (짧게, 없으면 빈 문자열)' },
@@ -92,6 +94,25 @@ const REGROUP_TOOL = {
 };
 
 const cleanName = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 12);
+
+const SYSTEM_IMPORTANCE = `당신은 아이젠하워 매트릭스 분류 비서입니다. 할 일마다 '중요함'만 판단합니다(급함은 앱이 마감으로 따로 계산합니다).
+- 중요함(true): 사용자의 사명·핵심 역할, 사람(가족·성도·학생·팀원)을 세우는 일, 건강, 장기적인 결과나 큰 기한이 걸린 일, 미루면 신뢰를 잃는 일.
+- 안 중요함(false): 단순 심부름·잡무·정리, 남이 대신해도 되는 일, 하지 않아도 큰 영향이 없는 일.
+- 급해 보여도 중요하지 않을 수 있고, 급하지 않아도 중요할 수 있습니다. 급함은 판단에 넣지 않습니다.
+- 모든 일을 중요로 표시하지 않습니다. 대략 절반 안팎이 안 중요일 수 있습니다.
+- id 는 목록의 [대괄호] 값 그대로. 모든 할 일에 답합니다.`;
+
+const IMPORTANCE_TOOL = {
+  name: 'importance',
+  description: '할 일마다 중요함 판단',
+  input_schema: {
+    type: 'object',
+    properties: {
+      marks: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, important: { type: 'boolean' } }, required: ['id', 'important'] } },
+    },
+    required: ['marks'],
+  },
+};
 
 const SYSTEM_ORGANIZE = `당신은 할 일 분류 정리 비서입니다. 사용자의 할 일 전체를 보고 '그룹(분류)' 구조를 제안합니다.
 원칙: 사람이 한눈에 파악할 수 있는 개수로.
@@ -134,6 +155,20 @@ Deno.serve(async (req) => {
     const today = /^\d{4}-\d{2}-\d{2}$/.test(String(body.today)) ? String(body.today) : new Date().toISOString().slice(0, 10);
     const wd = WD[new Date(today + 'T12:00:00Z').getUTCDay()];
     const ctx = `오늘: ${today} (${wd}요일)\n그룹: ${groups.join(', ') || '(없음)'}`;
+
+    if (body.mode === 'importance') {
+      const list = (Array.isArray(body.tasks) ? body.tasks : []).slice(0, 80) as { id?: unknown; title?: unknown; note?: unknown; subtasks?: unknown }[];
+      if (!list.length) return json({ marks: [] });
+      const ids = new Set(list.map((t) => String(t.id)));
+      const lines = list.map((t) => `[${String(t.id)}] ${String(t.title ?? '').slice(0, 80)}${t.note ? ' — ' + String(t.note).slice(0, 60) : ''}${t.subtasks ? ` (하위 ${Number(t.subtasks)}개)` : ''}`);
+      const about = String(body.about ?? '').slice(0, 400);
+      const out = await claude<{ marks: { id: string; important: boolean }[] }>(
+        SYSTEM_IMPORTANCE, `오늘: ${today}${about ? `\n사용자가 직접 쓴 하루 일과·역할: ${about}` : ''}\n\n할 일 ${list.length}개:\n${lines.join('\n')}`, IMPORTANCE_TOOL,
+      );
+      const seen = new Set<string>();
+      const marks = (out.marks ?? []).filter((m) => ids.has(String(m.id)) && typeof m.important === 'boolean' && !seen.has(String(m.id)) && seen.add(String(m.id)));
+      return json({ marks: marks.map((m) => ({ id: String(m.id), important: m.important })) });
+    }
 
     if (body.mode === 'organize') {
       const list = (Array.isArray(body.tasks) ? body.tasks : []).slice(0, 150) as { id?: unknown; title?: unknown; note?: unknown; group?: unknown }[];
@@ -194,6 +229,7 @@ Deno.serve(async (req) => {
       monthDay: typeof x.monthDay === 'number' && x.monthDay >= 1 && x.monthDay <= 31 ? x.monthDay : undefined,
       urgent: !!x.urgent,
       strong: !!x.strong,
+      important: typeof x.important === 'boolean' ? x.important : undefined,
       subtasks: Array.isArray(x.subtasks) ? (x.subtasks as unknown[]).map((s) => String(s).trim().slice(0, 60)).filter(Boolean).slice(0, 12) : [],
       early: Array.isArray(x.early) ? (x.early as number[]).filter((m) => m > 0 && m <= 20160).slice(0, 3) : [],
       note: typeof x.note === 'string' ? x.note.slice(0, 300) : '',

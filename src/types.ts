@@ -87,6 +87,10 @@ export interface Task {
   urgent?: boolean;
   /** 하위 항목 */
   subtasks?: Subtask[];
+  /** 아이젠하워: 중요한 일인가 (AI가 판단, 사용자가 바꿀 수 있음). 급함은 마감에서 자동 계산 */
+  imp?: boolean;
+  /** 사용자가 4칸 중 직접 고른 자리 (1 중요·급함 / 2 중요·안급함 / 3 안중요·급함 / 4 안중요·안급함) */
+  quadFix?: 1 | 2 | 3 | 4;
   /** 회차 key → 끝낸 하위 항목 id (반복하는 일은 회차마다 새로 시작) */
   subDone?: Record<string, string[]>;
   note?: string;

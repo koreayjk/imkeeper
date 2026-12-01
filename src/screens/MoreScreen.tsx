@@ -23,6 +23,7 @@ interface Props {
   onPlaces?: () => void;
   onCalls?: () => void;
   onTcs?: () => void;
+  onMatrix?: () => void;
   onQuickGuide?: () => void;
 }
 
@@ -45,7 +46,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-export function MoreScreen({ session, syncing, groups, tasks, onAccount, onGroups, settings, onRedoSetup, onSettings, onReview, onPlaces, onCalls, onTcs, onQuickGuide }: Props) {
+export function MoreScreen({ session, syncing, groups, tasks, onAccount, onGroups, settings, onRedoSetup, onSettings, onReview, onPlaces, onCalls, onTcs, onMatrix, onQuickGuide }: Props) {
   const user = session?.user;
   const name = (user?.user_metadata?.full_name as string | undefined) ?? user?.email ?? '로그인 안 됨';
   const initial = (name || '?').slice(0, 1).toUpperCase();
@@ -72,6 +73,7 @@ export function MoreScreen({ session, syncing, groups, tasks, onAccount, onGroup
           <Row label="알림 쉬는 시간" value={`${hh(settings.quietStart)} ~ ${hh(settings.quietEnd)}`} onPress={onSettings} />
           <Row label="놓쳤을 때 알림" value={settings.defaultStrength === 'strong' ? '완료할 때까지' : '몇 번 더'} onPress={onSettings} />
           <Row label="캘린더 일정 함께 보기" value={settings.showCalendar ? '켬' : '끔'} onPress={onSettings} />
+          {onMatrix && <Row label="중요도 매트릭스" value="중요 · 급함 4칸" onPress={onMatrix} />}
           {onPlaces && <Row label="장소 알림" value={`${(settings.places ?? []).length}곳`} onPress={onPlaces} />}
           {onCalls && <Row label="전화 비서" value="기록 · 내 번호" onPress={onCalls} />}
           {onQuickGuide && <Row label="어디서든 빠른 추가" value="잠금화면 · 액션 버튼" onPress={onQuickGuide} />}

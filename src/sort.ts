@@ -15,6 +15,8 @@ export interface SortItem {
   weekday?: number;
   monthDay?: number;
   urgent: boolean;
+  /** AI가 판단한 중요함 (아이젠하워) */
+  important?: boolean;
   strong: boolean;
   subtasks: string[];
   early: number[];
@@ -63,6 +65,15 @@ export const aiOrganize = (tasks: Task[], groups: Group[]) =>
     today: dateKey(Date.now()),
   });
 
+/** 아직 중요함을 판단하지 않은 할 일을 AI가 중요/안 중요로 나눔 */
+export const aiImportance = (tasks: Task[], about?: string) =>
+  call<{ marks: { id: string; important: boolean }[] }>({
+    mode: 'importance',
+    about,
+    tasks: tasks.map((t) => ({ id: t.id, title: t.title, note: t.note, subtasks: t.subtasks?.length })),
+    today: dateKey(Date.now()),
+  }).then((r) => r.marks);
+
 let n = 0;
 const sid = () => `s${Date.now().toString(36)}${(n++).toString(36)}`;
 
@@ -79,6 +90,7 @@ export function toDraft(x: SortItem, groupId: string): Draft {
     monthDay: x.monthDay,
     strength: x.strong || x.urgent ? 'strong' : 'normal',
     urgent: x.urgent || undefined,
+    imp: x.important,
     subtasks: x.subtasks.length ? x.subtasks.map((title) => ({ id: sid(), title })) : undefined,
     early: x.early.length ? x.early : undefined,
     note: x.note || undefined,

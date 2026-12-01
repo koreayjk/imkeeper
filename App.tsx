@@ -35,6 +35,8 @@ import { CallsSheet } from './src/ui/CallsSheet';
 import { TcsSheet } from './src/ui/TcsSheet';
 import { QuickGuideSheet } from './src/ui/QuickGuideSheet';
 import { SortSheet } from './src/ui/SortSheet';
+import { MatrixSheet } from './src/ui/MatrixSheet';
+import { importantOf, Quad } from './src/eisenhower';
 import { calendarAllowed, useCalendarEvents } from './src/calendar';
 import { syncGeofences } from './src/places';
 import { updateWidget } from './src/widget';
@@ -147,6 +149,7 @@ function Main() {
   const [callSeed, setCallSeed] = useState<CallSeed | null>(null);
   const [callsOpen, setCallsOpen] = useState(false);
   const [tcsOpen, setTcsOpen] = useState(false);
+  const [matrixOpen, setMatrixOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [sortText, setSortText] = useState<string | null>(null);
   const [callFocus, setCallFocus] = useState<string | null>(null);
@@ -513,6 +516,7 @@ function Main() {
               onPlaces={() => setPlacesOpen(true)}
               onCalls={CALLS_ENABLED ? () => setCallsOpen(true) : undefined}
               onTcs={() => setTcsOpen(true)}
+              onMatrix={() => setMatrixOpen(true)}
               onQuickGuide={() => setGuideOpen(true)}
             />
           )}
@@ -646,6 +650,35 @@ function Main() {
           }
           if (fresh.length) store.setGroups((gs) => [...gs, ...fresh]);
           return out;
+        }}
+      />
+      <MatrixSheet
+        visible={matrixOpen}
+        tasks={tasks}
+        groups={groups}
+        now={now}
+        about={settings.about}
+        loggedIn={!!userId}
+        onClose={() => setMatrixOpen(false)}
+        onLogin={() => {
+          setMatrixOpen(false);
+          setTimeout(() => setAccountOpen(true), 350);
+        }}
+        onOpen={(task) => {
+          setMatrixOpen(false);
+          setTimeout(() => setEditing({ ...task }), 350);
+        }}
+        onSetQuad={(id, q: Quad | null) =>
+          store.updateTask(id, (t) => ({
+            ...t,
+            quadFix: q ?? undefined,
+            imp: q ? importantOf(q) : t.imp,
+            updatedAt: Date.now(),
+          }))
+        }
+        onMarks={(marks) => {
+          for (const m of marks) store.updateTask(m.id, (t) => ({ ...t, imp: m.important, updatedAt: Date.now() }));
+          if (marks.length) showToast(`중요도 ${marks.length}개 분류했어요`);
         }}
       />
       <TcsSheet
