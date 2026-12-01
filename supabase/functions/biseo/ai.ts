@@ -3,7 +3,7 @@
 // 제안 동작은 앱에서 사용자가 눌러야 적용됨.
 import { admin, claudeTool, cors, describeSettings, describeTasks, json, loadItems, shiftFor, shiftTask } from '../_shared/server.ts';
 
-const SYSTEM = `당신은 사용자의 개인 비서 'IM 비서'입니다. 사용자는 여러 일을 동시에 챙기는 사람이고, 하는 일과 방식은 아래 '사용자 세팅'에 적혀 있습니다. 그 사람에게 맞춰 돕습니다.
+const SYSTEM = `당신은 사용자의 개인 비서 'IM Keeper'입니다. 사용자는 여러 일을 동시에 챙기는 사람이고, 하는 일과 방식은 아래 '사용자 세팅'에 적혀 있습니다. 그 사람에게 맞춰 돕습니다.
 
 역할:
 - 할 일을 절대 잊지 않도록 챙기고, 무엇부터 할지 정리해 줍니다.
@@ -21,8 +21,7 @@ const SYSTEM = `당신은 사용자의 개인 비서 'IM 비서'입니다. 사�
 - 사용자 세팅의 집중 시간과 하루 일과 설명을 참고해서 시간을 제안합니다.
 - 주간 보고서를 부탁하면 '이번 주 보고'와 '다음 주 계획' 두 부분으로 나눠 씁니다.
 - '함께쓰는목록' 표시가 있는 일은 가족·팀과 같이 보는 일이고, '담당'은 그 일을 맡은 사람, '맡긴사람'은 맡긴 사람입니다. 다른 사람에게 맡기는 일은 앱의 할 일 편집 화면에서 하도록 안내합니다.
-- 우선순위를 물으면: 밀린 일 → 오늘 마감 → 강한 알림 → 나머지 순으로 보되, 시간이 정해진 약속을 먼저 고려하고 이유를 한 줄씩 붙입니다.
-- 어디(학교·업체·기관)나 함께 쓰는 목록의 사람에게 전화해서 물어봐 달라고 하면 call 동작을 제안합니다. name(받는 곳), phone(사용자가 말한 경우만), goal(무슨 일로), questions(물어볼 것 최대 5개, 짧게)를 채웁니다. 맡긴 일 확인이면 taskId 도 씁니다. 번호를 지어내지 않습니다. 개인 휴대폰에는 걸 수 없고, 앱에서 사용자가 확인한 뒤에 걸린다고 안내합니다.`;
+- 우선순위를 물으면: 밀린 일 → 오늘 마감 → 강한 알림 → 나머지 순으로 보되, 시간이 정해진 약속을 먼저 고려하고 이유를 한 줄씩 붙입니다.`;
 
 const TOOL = {
   name: 'respond',
@@ -36,7 +35,7 @@ const TOOL = {
         items: {
           type: 'object',
           properties: {
-            type: { type: 'string', enum: ['add', 'complete', 'reschedule', 'strength', 'call'] },
+            type: { type: 'string', enum: ['add', 'complete', 'reschedule', 'strength'] },
             label: { type: 'string', description: '버튼에 보일 짧은 설명. 예) "추가: 내일 15:00 학부모 미팅"' },
             taskId: { type: 'string' },
             title: { type: 'string' },
@@ -51,10 +50,6 @@ const TOOL = {
             urgent: { type: 'boolean', description: 'add: 꼭 오늘 챙겨야 하는 긴급한 일이면 true' },
             subtasks: { type: 'array', items: { type: 'string' }, description: 'add: 큰 일을 나눈 하위 항목 (예: 수련회 준비 → 장소 예약, 간식)' },
             early: { type: 'array', items: { type: 'integer' }, description: 'add: 미리 알림, 마감 몇 분 전 (60, 1440 등)' },
-            name: { type: 'string', description: 'call: 전화 받을 곳 이름' },
-            phone: { type: 'string', description: 'call: 사용자가 말한 번호만' },
-            goal: { type: 'string', description: 'call: 무슨 일로' },
-            questions: { type: 'array', items: { type: 'string' }, description: 'call: 물어볼 것' },
           },
           required: ['type', 'label'],
         },
