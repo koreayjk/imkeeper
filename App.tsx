@@ -466,6 +466,7 @@ function Main() {
               store={store}
               initialPrompt={aiPrompt}
               nudges={nudges}
+              autoApply={settings.autoApply !== false}
               onNudgeAction={onNudge}
               onClose={() => setTab('today')}
               onLogin={() => setAccountOpen(true)}

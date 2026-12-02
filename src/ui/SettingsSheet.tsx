@@ -42,6 +42,13 @@ export function SettingsSheet({ visible, settings: st, onChange, onClose, onPlac
             {st.eveningCheck && <View style={[s.wrap, { marginTop: 10 }]}>{EVE.map((t) => <Chip key={t} small label={fmtHHMM(t)} active={st.eveningTime === t} color={C.ink} onPress={() => onChange({ eveningTime: t })} />)}</View>}
           </View>
           <View style={s.card}>
+            <View style={s.switchRow}>
+              <Text style={[s.label, { flex: 1, marginBottom: 0 }]}>비서가 바로 실행하기</Text>
+              <Switch value={st.autoApply !== false} onValueChange={(v) => onChange({ autoApply: v })} accessibilityLabel="비서가 바로 실행" />
+            </View>
+            <Text style={s.note}>채팅에서 말한 일을 확인 버튼 없이 바로 추가·완료·옮겨요. 결과 옆의 「되돌리기」로 취소할 수 있어요. 전화 걸기는 항상 확인해요.</Text>
+          </View>
+          <View style={s.card}>
             <Text style={s.label}>알림 쉬는 시간 시작</Text>
             <View style={s.wrap}>{QS.map((h) => <Chip key={h} small label={hh(h)} active={st.quietStart === h} color={C.ink} onPress={() => onChange({ quietStart: h })} />)}</View>
             <Text style={[s.label, { marginTop: 10 }]}>쉬는 시간 끝</Text>

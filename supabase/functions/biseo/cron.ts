@@ -9,6 +9,7 @@ import { dateKey } from '../_shared/dates.ts';
 import type { Task } from '../_shared/types.ts';
 
 const WINDOW = 6 * 60_000;
+const WD_KO = ['일', '월', '화', '수', '목', '금', '토'];
 const toMin = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
 
 interface Device {
@@ -89,9 +90,13 @@ export async function handleCron(): Promise<Response> {
             const b = bucketOf(t, lnow)?.bucket;
             return b === 'overdue' || b === 'today';
           });
-          if (active.length && (await claim(userId, `brief:${today}`))) {
+          const soon = tasks.filter((t) => {
+            const o = bucketOf(t, lnow);
+            return o?.bucket === 'week' && o.occ && o.occ.dueAt - lnow < 3 * 86400_000;
+          });
+          if ((active.length || soon.length) && (await claim(userId, `brief:${today}`))) {
             let title = '☀️ 오늘의 브리핑';
-            let body = `오늘 할 일 ${active.length}개`;
+            let body = active.length ? `오늘 할 일 ${active.length}개` : `곧 다가오는 일 ${soon.length}개`;
             let message = body;
             try {
               const out = await claudeTool<{ push_title: string; push_body: string; message: string }>({
@@ -99,8 +104,8 @@ export async function handleCron(): Promise<Response> {
                 model: Deno.env.get('BISEO_BRIEF_MODEL') ?? 'claude-haiku-5-5',
                 maxTokens: 800,
                 system:
-                  '당신은 사용자의 개인 비서입니다. 아침 브리핑을 한국어 존댓말로 씁니다. 밀린 일과 오늘 마감을 먼저, 시간이 정해진 약속은 시간과 함께. 군더더기 없이.',
-                messages: [{ role: 'user', content: `사용자 세팅:\n${describeSettings(settings)}\n\n${describeTasks(tasks, groups, lnow, names)}\n\n오늘 아침 브리핑을 작성해 주세요.` }],
+                  '당신은 사용자의 개인 비서(자비스처럼 먼저 챙기는 비서)입니다. 아침 브리핑을 한국어 존댓말로 씁니다. 순서: ① 밀린 일 ② 오늘 약속은 시간과 함께 ③ 오늘 마감 ④ 내일·모레 미리보기 한 줄. 사용자의 집중 시간과 하루 일과를 보고 \'이 일은 오전에, 이 일은 오후에\'처럼 시간 배치를 한 줄로 제안합니다. 🚩긴급과 강한 알림 일을 먼저 챙기세요. 군더더기 없이, 목록에 없는 일은 지어내지 않습니다.',
+                messages: [{ role: 'user', content: `사용자 세팅:\n${describeSettings(settings)}\n\n${describeTasks(tasks, groups, lnow, names)}\n\n오늘은 ${WD_KO[new Date(lnow).getDay()]}요일입니다. 오늘 아침 브리핑을 작성해 주세요.` }],
                 tool: {
                   name: 'brief',
                   description: '아침 브리핑',
@@ -118,7 +123,7 @@ export async function handleCron(): Promise<Response> {
               ({ push_title: title, push_body: body, message } = out);
             } catch (e) {
               console.error('brief AI failed', e);
-              body = `오늘 할 일 ${active.length}개 — ${active.slice(0, 3).map((t) => t.title).join(', ')}`;
+              body = `${active.length ? `오늘 할 일 ${active.length}개` : '곧 다가오는 일'} — ${(active.length ? active : soon).slice(0, 3).map((t) => t.title).join(', ')}`;
               message = body;
             }
             await db.from('biseo_messages').insert({ user_id: userId, role: 'assistant', content: message, actions: [] });

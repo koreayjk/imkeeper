@@ -52,6 +52,8 @@ interface Props {
   /** 탭 화면 안에 바로 그리기 (모달 없이) */
   inline?: boolean;
   nudges?: Nudge[];
+  /** 비서가 제안한 동작을 확인 없이 바로 적용 (되돌리기 가능) */
+  autoApply?: boolean;
   onNudgeAction?: (n: Nudge, a: NudgeAction) => void;
   onClose: () => void;
   onLogin: () => void;
@@ -63,11 +65,13 @@ const QUICK = ['오늘 뭐부터 할까요?', '밀린 일 정리해 주세요', 
 const isDate = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
 const isTime = (s?: string) => !!s && /^\d{2}:\d{2}$/.test(s);
 
-export function AssistantSheet({ visible, session, tasks, groups, store, initialPrompt, inline, nudges = [], onNudgeAction, onClose, onLogin, onCall }: Props) {
+export function AssistantSheet({ visible, session, tasks, groups, store, initialPrompt, inline, nudges = [], autoApply = false, onNudgeAction, onClose, onLogin, onCall }: Props) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [applied, setApplied] = useState<Record<string, string>>({});
+  const undos = useRef<Record<string, () => void>>({});
+  const [undone, setUndone] = useState<Record<string, boolean>>({});
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const sentInitial = useRef<string | null>(null);
 
@@ -94,7 +98,7 @@ export function AssistantSheet({ visible, session, tasks, groups, store, initial
       setLoading(true);
       setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 50);
       try {
-        const { data, error } = await supabase.functions.invoke('biseo/ai', { body: { message, tz: tz() } });
+        const { data, error } = await supabase.functions.invoke('biseo/ai', { body: { message, tz: tz(), auto: autoApply } });
         if (error) {
           // 서버가 보낸 안내 문구(예: 하루 한도)를 그대로 보여줌
           let m = error.message;
@@ -107,7 +111,11 @@ export function AssistantSheet({ visible, session, tasks, groups, store, initial
           throw new Error(m);
         }
         if (data?.error) throw new Error(data.error);
-        setMsgs((m) => [...m, { id: data.id ?? 'a-' + Date.now(), role: 'assistant', content: data.reply, actions: (data.actions ?? []).filter((x: AiAction) => x.type !== 'call' || !!onCall) }]);
+        const id = data.id ?? 'a-' + Date.now();
+        const acts: AiAction[] = (data.actions ?? []).filter((x: AiAction) => x.type !== 'call' || !!onCall);
+        setMsgs((m) => [...m, { id, role: 'assistant', content: data.reply, actions: acts }]);
+        // 자동 실행: 전화 걸기는 항상 사용자가 확인
+        if (autoApply) acts.forEach((a, i) => { if (a.type !== 'call') applyOneRef.current(`${id}:${i}`, a); });
       } catch (e) {
         setMsgs((m) => [...m, { id: 'err-' + Date.now(), role: 'assistant', content: `⚠️ 비서와 연결하지 못했어요. (${e instanceof Error ? e.message : String(e)})` }]);
       } finally {
@@ -115,7 +123,7 @@ export function AssistantSheet({ visible, session, tasks, groups, store, initial
         setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 80);
       }
     },
-    [loading],
+    [loading, autoApply, onCall],
   );
 
   useEffect(() => {
@@ -132,12 +140,12 @@ export function AssistantSheet({ visible, session, tasks, groups, store, initial
     return g ? g.id : store.addGroup(name);
   };
 
-  const apply = (a: AiAction): string => {
+  const apply = (a: AiAction, key: string): string => {
     const task = a.taskId ? tasks.find((t) => t.id === a.taskId) : undefined;
     switch (a.type) {
       case 'add':
         if (!a.title) return '제목이 없어요';
-        store.saveDraft({
+        const newId = store.saveDraft({
           title: a.title,
           groupId: groupIdFor(a.group) ?? '',
           repeat: a.repeat ?? 'once',
@@ -151,13 +159,16 @@ export function AssistantSheet({ visible, session, tasks, groups, store, initial
           subtasks: a.subtasks?.length ? a.subtasks.filter((x) => typeof x === 'string' && x.trim()).map((title, i) => ({ id: `s${Date.now().toString(36)}${i}`, title: title.trim() })) : undefined,
           early: a.early?.length ? a.early.filter((m) => Number.isFinite(m) && m > 0 && m <= 20160) : undefined,
         });
+        undos.current[key] = () => store.deleteTask(newId);
         return '✓ 추가됨';
       case 'complete':
         if (!task) return '할 일을 찾을 수 없어요';
         store.complete(task.id);
+        undos.current[key] = () => store.uncomplete(task.id);
         return '✓ 완료';
       case 'reschedule':
         if (!task) return '할 일을 찾을 수 없어요';
+        undos.current[key] = () => store.updateTask(task.id, () => ({ ...task }));
         store.updateTask(task.id, (t) => ({
           ...t,
           date: t.repeat === 'once' && isDate(a.date) ? a.date : t.date,
@@ -168,6 +179,7 @@ export function AssistantSheet({ visible, session, tasks, groups, store, initial
         return '✓ 옮김';
       case 'strength':
         if (!task) return '할 일을 찾을 수 없어요';
+        undos.current[key] = () => store.updateTask(task.id, () => ({ ...task }));
         store.updateTask(task.id, (t) => ({ ...t, strength: a.strength ?? 'strong' }));
         return '✓ 변경됨';
       case 'call':
@@ -177,7 +189,17 @@ export function AssistantSheet({ visible, session, tasks, groups, store, initial
     }
   };
 
-  const applyOne = (key: string, a: AiAction) => setApplied((x) => ({ ...x, [key]: apply(a) }));
+  const applyOne = (key: string, a: AiAction) => {
+    const r = apply(a, key);
+    setApplied((x) => ({ ...x, [key]: r }));
+  };
+  const applyOneRef = useRef(applyOne);
+  applyOneRef.current = applyOne;
+  const undoOne = (key: string) => {
+    undos.current[key]?.();
+    delete undos.current[key];
+    setUndone((x) => ({ ...x, [key]: true }));
+  };
 
   const header = (
       <View style={s.header}>
@@ -226,10 +248,16 @@ export function AssistantSheet({ visible, session, tasks, groups, store, initial
                     {m.actions.map((a, i) => {
                       const key = `${m.id}:${i}`;
                       const done = applied[key];
+                      const canUndo = !!done && !!undos.current[key] && !undone[key];
                       return (
-                        <Pressable key={key} disabled={!!done} onPress={() => applyOne(key, a)} style={[s.action, !!done && { opacity: 0.55 }]}>
+                        <Pressable
+                          key={key}
+                          disabled={(!!done && !canUndo) || !!undone[key]}
+                          onPress={() => (canUndo ? undoOne(key) : applyOne(key, a))}
+                          style={[s.action, ((!!done && !canUndo) || !!undone[key]) && { opacity: 0.55 }]}
+                        >
                           <Text style={s.actionText} numberOfLines={2}>{a.label}</Text>
-                          <Text style={s.actionBtn}>{done ?? '적용'}</Text>
+                          <Text style={s.actionBtn}>{undone[key] ? '되돌림' : canUndo ? `${done} · ↩ 되돌리기` : done ?? '적용'}</Text>
                         </Pressable>
                       );
                     })}

@@ -9,7 +9,7 @@ const SYSTEM = `당신은 사용자의 개인 비서 'IM Keeper'입니다. 사�
 - 할 일을 절대 잊지 않도록 챙기고, 무엇부터 할지 정리해 줍니다.
 - 사용자가 새로 할 일을 말하면 add 동작으로 만들어 줍니다. 여러 개를 한꺼번에 말하면 각각 add 로 나눕니다.
 - 완료했다고 하면 complete, 날짜·시간을 옮기자고 하면 reschedule, 중요하다고 하면 strength 동작을 제안합니다. 급하다고 하면 add 에 urgent, 준비할 게 여러 개인 일은 subtasks, '하루 전에 알려줘' 같은 말은 early(분)로 넣습니다.
-- 동작은 '제안'입니다. 사용자가 앱에서 눌러야 적용되므로, 답에서 "추가했어요"가 아니라 "아래 버튼으로 추가하세요"처럼 말합니다.
+- 동작 적용 방식은 아래 '실행 방식'을 따릅니다.
 
 말투: 한국어 존댓말, 짧고 구조적으로. 3~6줄 이내. 불필요한 인사·칭찬 생략. 목록이 필요하면 "1." 번호 사용.
 
@@ -22,6 +22,9 @@ const SYSTEM = `당신은 사용자의 개인 비서 'IM Keeper'입니다. 사�
 - 주간 보고서를 부탁하면 '이번 주 보고'와 '다음 주 계획' 두 부분으로 나눠 씁니다.
 - '함께쓰는목록' 표시가 있는 일은 가족·팀과 같이 보는 일이고, '담당'은 그 일을 맡은 사람, '맡긴사람'은 맡긴 사람입니다. 다른 사람에게 맡기는 일은 앱의 할 일 편집 화면에서 하도록 안내합니다.
 - 우선순위를 물으면: 밀린 일 → 오늘 마감 → 강한 알림 → 나머지 순으로 보되, 시간이 정해진 약속을 먼저 고려하고 이유를 한 줄씩 붙입니다.`;
+
+const MODE_SUGGEST = "실행 방식: 동작은 '제안'입니다. 사용자가 앱에서 눌러야 적용되므로, 답에서 \"추가했어요\"가 아니라 \"아래 버튼으로 추가하세요\"처럼 말합니다.";
+const MODE_AUTO = "실행 방식: actions 에 넣은 동작은 앱이 확인 없이 바로 적용하고, 사용자는 '되돌리기'로 취소할 수 있습니다. 그래서 답은 \"추가했어요\", \"완료 처리했어요\"처럼 이미 한 일로 말하고, 무엇을 했는지 한 줄로 요약합니다. 분명히 요청한 것만 동작으로 넣고, 애매하면 동작 없이 되물으세요. 요청하지 않은 완료·날짜 변경은 넣지 않습니다.";
 
 const TOOL = {
   name: 'respond',
@@ -68,7 +71,7 @@ export async function handleAi(req: Request): Promise<Response> {
     if (!u.user) return json({ error: '로그인이 필요해요' }, 401);
     const userId = u.user.id;
 
-    const { message, tz = 'America/Chicago' } = await req.json();
+    const { message, tz = 'America/Chicago', auto = false } = await req.json();
     if (!message || typeof message !== 'string') return json({ error: 'message 가 비었어요' }, 400);
 
     // 하루 사용 한도 (비용 관리)
@@ -81,7 +84,7 @@ export async function handleAi(req: Request): Promise<Response> {
     const now = Date.now();
     const off = shiftFor(tz, now);
     const { tasks, groups, settings, names } = await loadItems(db, userId);
-    const ctx = `사용자 세팅:\n${describeSettings(settings)}\n\n${describeTasks(tasks.map((t) => shiftTask(t, off)), groups, now + off, names)}`;
+    const ctx = `${auto ? MODE_AUTO : MODE_SUGGEST}\n\n사용자 세팅:\n${describeSettings(settings)}\n\n${describeTasks(tasks.map((t) => shiftTask(t, off)), groups, now + off, names)}`;
 
     const { data: hist } = await db
       .from('biseo_messages').select('role,content').eq('user_id', userId)

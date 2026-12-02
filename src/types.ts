@@ -135,6 +135,8 @@ export interface Settings {
   showCalendar?: boolean;
   /** 저장한 장소 */
   places?: Place[];
+  /** 비서 채팅이 제안한 동작을 바로 적용 (기본 켬, 되돌리기 가능) */
+  autoApply?: boolean;
   updatedAt?: number;
 }
 
