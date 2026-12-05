@@ -137,6 +137,8 @@ export interface Settings {
   places?: Place[];
   /** 비서 채팅이 제안한 동작을 바로 적용 (기본 켬, 되돌리기 가능) */
   autoApply?: boolean;
+  /** 비서가 대화에서 오래 가는 사실을 기억 (기본 켬) */
+  aiMemory?: boolean;
   updatedAt?: number;
 }
 

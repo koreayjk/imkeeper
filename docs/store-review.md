@@ -30,7 +30,10 @@ Allow location "Always" when asked.
 
 Sign-in: Sign in with Apple (or Google / email link). [심사용 계정이 필요하면 여기에 적기]
 AI features (assistant, sorting, custom routines) send the text the user writes and the to-do list
-to Anthropic (Claude) to generate answers. This is described in the in-app privacy policy.
+to Anthropic (Claude) to generate answers. The assistant can also use web search for up-to-date facts
+(queries do not include the user's task details) and remembers lasting facts the user states (e.g. their
+work); users can turn this off and view/delete every memory in More > "What the assistant remembers".
+This is described in the in-app privacy policy.
 ```
 - `UIBackgroundModes` 에 `location` 이 들어 있음(`app.json`). 심사에서 "왜 필요한가" 질문이 오면 위 메모로 답변.
   - **실기기 확인 필요:** 지오펜스는 보통 `location` 백그라운드 모드 없이도 영역 감지가 되지만, 이 앱에서 빼도 되는지는 실기기에서 확인해야 함. 확인 전에는 그대로 둠.
@@ -40,7 +43,7 @@ to Anthropic (Claude) to generate answers. This is described in the in-app priva
 | 항목 | 수집 | 비고 |
 |---|---|---|
 | 연락처 정보 · 이메일 | 예 | 로그인. 앱 기능용, 추적 아님 |
-| 사용자 콘텐츠 (할 일·메모·AI에 쓴 글) | 예 | 동기화·AI. 추적 아님 |
+| 사용자 콘텐츠 (할 일·메모·AI에 쓴 글·비서 기억) | 예 | 동기화·AI. 추적 아님 |
 | 식별자 (푸시 토큰) | 예 | 알림 보내기 |
 | **위치** | **아니오** | 기기 안에서만 처리, 서버로 보내지 않음 |
 | 캘린더 일정 | 아니오 | 기기 안에서만 |

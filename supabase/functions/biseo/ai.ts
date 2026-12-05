@@ -1,6 +1,7 @@
 // IM 비서 — AI 비서 대화 (Claude)
 // 앱이 로그인 토큰과 함께 { message, tz } 를 보내면, 할 일 목록을 보고 답과 '제안 동작'을 돌려줌.
-// 제안 동작은 앱에서 사용자가 눌러야 적용됨.
+// 제안 동작은 앱 설정에 따라 바로 적용되거나(되돌리기 가능) 사용자가 눌러야 적용됨.
+// 웹 검색(최신 정보)과 장기 기억(biseo_memory)도 여기서 처리.
 import { admin, claudeTool, cors, describeSettings, describeTasks, json, loadItems, shiftFor, shiftTask } from '../_shared/server.ts';
 
 const SYSTEM = `당신은 사용자의 개인 비서 'IM Keeper'입니다. 사용자는 여러 일을 동시에 챙기는 사람이고, 하는 일과 방식은 아래 '사용자 세팅'에 적혀 있습니다. 그 사람에게 맞춰 돕습니다.
@@ -10,6 +11,9 @@ const SYSTEM = `당신은 사용자의 개인 비서 'IM Keeper'입니다. 사�
 - 사용자가 새로 할 일을 말하면 add 동작으로 만들어 줍니다. 여러 개를 한꺼번에 말하면 각각 add 로 나눕니다.
 - 완료했다고 하면 complete, 날짜·시간을 옮기자고 하면 reschedule, 중요하다고 하면 strength 동작을 제안합니다. 급하다고 하면 add 에 urgent, 준비할 게 여러 개인 일은 subtasks, '하루 전에 알려줘' 같은 말은 early(분)로 넣습니다.
 - 동작 적용 방식은 아래 '실행 방식'을 따릅니다.
+- 날씨·환율·뉴스·행사 일정처럼 최신 정보가 필요한 질문에만 웹 검색을 쓰고, 어느 사이트에서 확인했는지 한 줄로 밝힙니다. 사용자의 할 일 내용·이름·장소는 검색어에 넣지 않습니다.
+- '기억하는 것' 목록은 사용자에 대해 이미 알고 있는 사실입니다. 답과 시간 제안에 자연스럽게 반영하되 매번 들먹이지 않습니다.
+- 사용자가 직접 말한 오래 가는 사실(하는 일, 일과 방식, 함께 일하는 사람과의 관계, 선호)만 remember 로 저장합니다. 한 번뿐인 일정은 할 일로 만들고 기억에는 넣지 않습니다. 건강·재산·비밀번호·신분 번호 같은 민감한 정보는 사용자가 \"기억해줘\"라고 해도 저장하지 않고 이유를 짧게 말합니다. 사용자가 \"잊어줘\"라고 하면 목록 번호로 forget 에 넣습니다.
 
 말투: 한국어 존댓말, 짧고 구조적으로. 3~6줄 이내. 불필요한 인사·칭찬 생략. 목록이 필요하면 "1." 번호 사용.
 
@@ -26,6 +30,8 @@ const SYSTEM = `당신은 사용자의 개인 비서 'IM Keeper'입니다. 사�
 const MODE_SUGGEST = "실행 방식: 동작은 '제안'입니다. 사용자가 앱에서 눌러야 적용되므로, 답에서 \"추가했어요\"가 아니라 \"아래 버튼으로 추가하세요\"처럼 말합니다.";
 const MODE_AUTO = "실행 방식: actions 에 넣은 동작은 앱이 확인 없이 바로 적용하고, 사용자는 '되돌리기'로 취소할 수 있습니다. 그래서 답은 \"추가했어요\", \"완료 처리했어요\"처럼 이미 한 일로 말하고, 무엇을 했는지 한 줄로 요약합니다. 분명히 요청한 것만 동작으로 넣고, 애매하면 동작 없이 되물으세요. 요청하지 않은 완료·날짜 변경은 넣지 않습니다.";
 
+const MAX_MEMORY = 40;
+
 const TOOL = {
   name: 'respond',
   description: '사용자에게 보낼 답과 제안 동작',
@@ -33,6 +39,8 @@ const TOOL = {
     type: 'object',
     properties: {
       reply: { type: 'string', description: '사용자에게 보여줄 답 (한국어)' },
+      remember: { type: 'array', items: { type: 'string' }, description: '새로 기억할 사실, 한 줄에 하나, 100자 이내. 없으면 빈 배열' },
+      forget: { type: 'array', items: { type: 'integer' }, description: '잊을 기억의 목록 번호. 없으면 빈 배열' },
       actions: {
         type: 'array',
         items: {
@@ -71,7 +79,7 @@ export async function handleAi(req: Request): Promise<Response> {
     if (!u.user) return json({ error: '로그인이 필요해요' }, 401);
     const userId = u.user.id;
 
-    const { message, tz = 'America/Chicago', auto = false } = await req.json();
+    const { message, tz = 'America/Chicago', auto = false, memory = true } = await req.json();
     if (!message || typeof message !== 'string') return json({ error: 'message 가 비었어요' }, 400);
 
     // 하루 사용 한도 (비용 관리)
@@ -84,7 +92,13 @@ export async function handleAi(req: Request): Promise<Response> {
     const now = Date.now();
     const off = shiftFor(tz, now);
     const { tasks, groups, settings, names } = await loadItems(db, userId);
-    const ctx = `${auto ? MODE_AUTO : MODE_SUGGEST}\n\n사용자 세팅:\n${describeSettings(settings)}\n\n${describeTasks(tasks.map((t) => shiftTask(t, off)), groups, now + off, names)}`;
+    // 장기 기억 (사용자가 설정에서 끄면 읽지도 저장하지도 않음)
+    const useMemory = memory !== false;
+    const mems = useMemory
+      ? ((await db.from('biseo_memory').select('id,fact').eq('user_id', userId).order('created_at', { ascending: true }).limit(MAX_MEMORY)).data ?? [])
+      : [];
+    const memText = mems.length ? `기억하는 것:\n${mems.map((m, i) => `#${i + 1} ${m.fact}`).join('\n')}\n\n` : '';
+    const ctx = `${auto ? MODE_AUTO : MODE_SUGGEST}\n\n${memText}사용자 세팅:\n${describeSettings(settings)}\n\n${describeTasks(tasks.map((t) => shiftTask(t, off)), groups, now + off, names)}`;
 
     const { data: hist } = await db
       .from('biseo_messages').select('role,content').eq('user_id', userId)
@@ -95,12 +109,35 @@ export async function handleAi(req: Request): Promise<Response> {
 
     await db.from('biseo_messages').insert({ user_id: userId, role: 'user', content: message.slice(0, 4000) });
 
-    const out = await claudeTool<{ reply: string; actions: unknown[] }>({
+    const out = await claudeTool<{ reply: string; actions: unknown[]; remember?: string[]; forget?: number[] }>({
       cachedSystem: SYSTEM,
       system: ctx,
       messages: [...history, { role: 'user', content: message.slice(0, 4000) }],
       tool: TOOL,
+      webSearch: true,
+      maxTokens: 2000,
     });
+
+    // 기억 저장·삭제 (실패해도 답은 보냄)
+    if (useMemory) {
+      try {
+        const gone = (out.forget ?? []).map((n) => mems[n - 1]?.id).filter(Boolean) as string[];
+        if (gone.length) await db.from('biseo_memory').delete().eq('user_id', userId).in('id', gone);
+        const have = new Set(mems.filter((m) => !gone.includes(m.id)).map((m) => m.fact.toLowerCase()));
+        let room = MAX_MEMORY - (mems.length - gone.length);
+        const rows: { user_id: string; fact: string }[] = [];
+        for (const f of out.remember ?? []) {
+          const fact = String(f ?? '').trim().slice(0, 200);
+          if (!fact || have.has(fact.toLowerCase()) || room <= 0) continue;
+          have.add(fact.toLowerCase());
+          rows.push({ user_id: userId, fact });
+          room--;
+        }
+        if (rows.length) await db.from('biseo_memory').insert(rows);
+      } catch (e) {
+        console.error('memory save failed', e);
+      }
+    }
 
     const { data: saved } = await db
       .from('biseo_messages')

@@ -25,6 +25,7 @@ interface Props {
   onTcs?: () => void;
   onMatrix?: () => void;
   onRoutines?: () => void;
+  onMemory?: () => void;
   onQuickGuide?: () => void;
 }
 
@@ -47,7 +48,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-export function MoreScreen({ session, syncing, groups, tasks, onAccount, onGroups, settings, onRedoSetup, onSettings, onReview, onPlaces, onCalls, onTcs, onMatrix, onRoutines, onQuickGuide }: Props) {
+export function MoreScreen({ session, syncing, groups, tasks, onAccount, onGroups, settings, onRedoSetup, onSettings, onReview, onPlaces, onCalls, onTcs, onMatrix, onRoutines, onMemory, onQuickGuide }: Props) {
   const user = session?.user;
   const name = (user?.user_metadata?.full_name as string | undefined) ?? user?.email ?? '로그인 안 됨';
   const initial = (name || '?').slice(0, 1).toUpperCase();
@@ -75,6 +76,7 @@ export function MoreScreen({ session, syncing, groups, tasks, onAccount, onGroup
           <Row label="놓쳤을 때 알림" value={settings.defaultStrength === 'strong' ? '완료할 때까지' : '몇 번 더'} onPress={onSettings} />
           <Row label="캘린더 일정 함께 보기" value={settings.showCalendar ? '켬' : '끔'} onPress={onSettings} />
           {onRoutines && <Row label="맞춤 루틴" value="매일 알려줄 일" onPress={onRoutines} />}
+          {onMemory && <Row label="비서가 기억하는 것" value={settings.aiMemory === false ? '끔' : '보기 · 지우기'} onPress={onMemory} />}
           {onMatrix && <Row label="중요도 매트릭스" value="중요 · 급함 4칸" onPress={onMatrix} />}
           {onPlaces && <Row label="장소 알림" value={`${(settings.places ?? []).length}곳`} onPress={onPlaces} />}
           {onCalls && <Row label="전화 비서" value="기록 · 내 번호" onPress={onCalls} />}

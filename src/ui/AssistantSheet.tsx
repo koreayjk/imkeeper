@@ -54,6 +54,8 @@ interface Props {
   nudges?: Nudge[];
   /** 비서가 제안한 동작을 확인 없이 바로 적용 (되돌리기 가능) */
   autoApply?: boolean;
+  /** 장기 기억 사용 (설정에서 끌 수 있음) */
+  memory?: boolean;
   onNudgeAction?: (n: Nudge, a: NudgeAction) => void;
   onClose: () => void;
   onLogin: () => void;
@@ -65,7 +67,7 @@ const QUICK = ['오늘 뭐부터 할까요?', '밀린 일 정리해 주세요', 
 const isDate = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
 const isTime = (s?: string) => !!s && /^\d{2}:\d{2}$/.test(s);
 
-export function AssistantSheet({ visible, session, tasks, groups, store, initialPrompt, inline, nudges = [], autoApply = false, onNudgeAction, onClose, onLogin, onCall }: Props) {
+export function AssistantSheet({ visible, session, tasks, groups, store, initialPrompt, inline, nudges = [], autoApply = false, memory = true, onNudgeAction, onClose, onLogin, onCall }: Props) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -98,7 +100,7 @@ export function AssistantSheet({ visible, session, tasks, groups, store, initial
       setLoading(true);
       setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 50);
       try {
-        const { data, error } = await supabase.functions.invoke('biseo/ai', { body: { message, tz: tz(), auto: autoApply } });
+        const { data, error } = await supabase.functions.invoke('biseo/ai', { body: { message, tz: tz(), auto: autoApply, memory } });
         if (error) {
           // 서버가 보낸 안내 문구(예: 하루 한도)를 그대로 보여줌
           let m = error.message;
@@ -123,7 +125,7 @@ export function AssistantSheet({ visible, session, tasks, groups, store, initial
         setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 80);
       }
     },
-    [loading, autoApply, onCall],
+    [loading, autoApply, memory, onCall],
   );
 
   useEffect(() => {

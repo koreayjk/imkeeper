@@ -38,6 +38,7 @@ import { QuickGuideSheet } from './src/ui/QuickGuideSheet';
 import { SortSheet } from './src/ui/SortSheet';
 import { MatrixSheet } from './src/ui/MatrixSheet';
 import { RoutinesSheet } from './src/ui/RoutinesSheet';
+import { MemorySheet } from './src/ui/MemorySheet';
 import { importantOf, Quad } from './src/eisenhower';
 import { calendarAllowed, useCalendarEvents } from './src/calendar';
 import { syncGeofences } from './src/places';
@@ -156,6 +157,7 @@ function Main() {
   const [tcsOpen, setTcsOpen] = useState(false);
   const [matrixOpen, setMatrixOpen] = useState(false);
   const [routinesOpen, setRoutinesOpen] = useState(false);
+  const [memoryOpen, setMemoryOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [sortText, setSortText] = useState<string | null>(null);
   const [callFocus, setCallFocus] = useState<string | null>(null);
@@ -467,6 +469,7 @@ function Main() {
               initialPrompt={aiPrompt}
               nudges={nudges}
               autoApply={settings.autoApply !== false}
+              memory={settings.aiMemory !== false}
               onNudgeAction={onNudge}
               onClose={() => setTab('today')}
               onLogin={() => setAccountOpen(true)}
@@ -528,6 +531,7 @@ function Main() {
               onTcs={() => setTcsOpen(true)}
               onMatrix={() => setMatrixOpen(true)}
               onRoutines={() => setRoutinesOpen(true)}
+              onMemory={() => setMemoryOpen(true)}
               onQuickGuide={() => setGuideOpen(true)}
             />
           )}
@@ -676,6 +680,17 @@ function Main() {
         onClose={() => setRoutinesOpen(false)}
         onLogin={() => {
           setRoutinesOpen(false);
+          setTimeout(() => setAccountOpen(true), 350);
+        }}
+      />
+      <MemorySheet
+        visible={memoryOpen}
+        loggedIn={!!userId}
+        enabled={settings.aiMemory !== false}
+        onToggle={(on) => store.updateSettings({ aiMemory: on })}
+        onClose={() => setMemoryOpen(false)}
+        onLogin={() => {
+          setMemoryOpen(false);
           setTimeout(() => setAccountOpen(true), 350);
         }}
       />

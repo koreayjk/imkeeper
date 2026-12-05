@@ -126,7 +126,18 @@ export async function handleCron(): Promise<Response> {
               body = `${active.length ? `오늘 할 일 ${active.length}개` : '곧 다가오는 일'} — ${(active.length ? active : soon).slice(0, 3).map((t) => t.title).join(', ')}`;
               message = body;
             }
-            await db.from('biseo_messages').insert({ user_id: userId, role: 'assistant', content: message, actions: [] });
+            // 밀린 일을 오늘로 옮기는 버튼 (앱 비서 화면에서 한 번에 적용). 시간이 지난 일은 곧 하도록 다음 정시로
+            const stale = tasks.filter((t) => t.repeat === 'once' && t.date && bucketOf(t, lnow)?.bucket === 'overdue').slice(0, 8);
+            const nextHour = `${String(Math.min(Math.floor(mins / 60) + 1, 22)).padStart(2, '0')}:00`;
+            const actions = stale.map((t) => ({
+              type: 'reschedule',
+              taskId: t.id,
+              date: today,
+              time: t.time ? (toMin(t.time) > mins ? t.time : nextHour) : undefined,
+              label: `오늘로 옮기기: ${t.title}`,
+            }));
+            if (actions.length) message += `\n\n밀린 일 ${actions.length}개는 아래 버튼으로 오늘로 옮길 수 있어요.`;
+            await db.from('biseo_messages').insert({ user_id: userId, role: 'assistant', content: message, actions });
             for (const d of devices) msgs.push({ to: d.token, title, body, data: { open: 'assistant' } });
           }
         }

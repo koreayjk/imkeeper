@@ -128,33 +128,45 @@ export async function claudeTool<T>(opts: {
   messages: { role: 'user' | 'assistant'; content: string }[];
   tool: { name: string; description: string; input_schema: Record<string, unknown> };
   maxTokens?: number;
+  /** 최신 정보가 필요할 때 AI가 웹 검색을 쓰게 함 (최대 3번) */
+  webSearch?: boolean;
 }): Promise<T> {
   const key = Deno.env.get('ANTHROPIC_API_KEY');
   if (!key) throw new Error('ANTHROPIC_API_KEY 가 설정되지 않았어요');
   const mustUse = `\n\n답은 반드시 '${opts.tool.name}' 도구를 호출해서 전달하세요. 일반 텍스트로 답하지 마세요.`;
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({
-      model: opts.model ?? 'claude-sonnet-5-5',
-      max_tokens: opts.maxTokens ?? 1500,
-      // 일부 모델은 tool_choice 강제(tool/any)를 지원하지 않아 'auto' 로 두고, 지시문으로 도구를 쓰게 함
-      system: opts.cachedSystem
-        ? [
-            { type: 'text', text: opts.cachedSystem, cache_control: { type: 'ephemeral' } },
-            { type: 'text', text: opts.system + mustUse },
-          ]
-        : opts.system + mustUse,
-      messages: opts.messages,
-      tools: [opts.tool],
-      tool_choice: { type: 'auto' },
-    }),
-  });
-  if (!res.ok) throw new Error(`Claude API ${res.status}: ${(await res.text()).slice(0, 300)}`);
-  const body = await res.json();
-  const block = body.content?.find((c: { type: string }) => c.type === 'tool_use');
-  if (!block) throw new Error('Claude 응답 형식 오류');
-  return block.input as T;
+  const tools: unknown[] = opts.webSearch ? [{ type: 'web_search_20250305', name: 'web_search', max_uses: 3 }, opts.tool] : [opts.tool];
+  const messages: unknown[] = [...opts.messages];
+  // 웹 검색이 길어지면 서버가 pause_turn 으로 멈추므로 이어서 요청 (최대 4번)
+  for (let round = 0; round < 4; round++) {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: opts.model ?? 'claude-sonnet-5-5',
+        max_tokens: opts.maxTokens ?? 1500,
+        // 일부 모델은 tool_choice 강제(tool/any)를 지원하지 않아 'auto' 로 두고, 지시문으로 도구를 쓰게 함
+        system: opts.cachedSystem
+          ? [
+              { type: 'text', text: opts.cachedSystem, cache_control: { type: 'ephemeral' } },
+              { type: 'text', text: opts.system + mustUse },
+            ]
+          : opts.system + mustUse,
+        messages,
+        tools,
+        tool_choice: { type: 'auto' },
+      }),
+    });
+    if (!res.ok) throw new Error(`Claude API ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    const body = await res.json();
+    const block = body.content?.find((c: { type: string; name?: string }) => c.type === 'tool_use' && c.name === opts.tool.name);
+    if (block) return block.input as T;
+    if (body.stop_reason === 'pause_turn') {
+      messages.push({ role: 'assistant', content: body.content });
+      continue;
+    }
+    break;
+  }
+  throw new Error('Claude 응답 형식 오류');
 }
 
 export interface PushMsg {
