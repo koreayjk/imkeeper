@@ -48,6 +48,7 @@ export interface TcsStatus {
   community: { id: string; name: string } | null;
   daily: { id: string; name: string; icon: string; notebook: string; due: string; wrote: { id: string; name: string; at: string; url: string }[]; missing: { id: string; name: string; phone: string | null }[] }[];
   meetings: { id: string; name: string; icon: string; notebook: string; start: string | null; end: string | null; part: string | null; records: { by: string; at: string; url: string }[] }[];
+  reports?: { id: string; title: string; due: string; period: string; mine: { status: string } | null; who?: { id: string; name: string; status: string }[] }[];
 }
 
 let SECRET: string | null = null;
@@ -75,6 +76,7 @@ export function scheduleOf(st: TcsStatus) {
   return {
     daily: st.daily.map((d) => ({ id: d.id, name: d.name, due: d.due })),
     meetings: st.meetings.map((m) => ({ id: m.id, name: m.name, start: m.start, end: m.end })),
+    reports: (st.reports ?? []).map((r) => ({ id: r.id, title: r.title, due: r.due, period: r.period })),
   };
 }
 
@@ -165,7 +167,7 @@ async function tcsCron(
 ): Promise<{ title: string; body: string }[]> {
   const { data: link } = await db.from('biseo_tcs_links').select('alerts,schedule,schedule_date,community_id').eq('user_id', userId).maybeSingle();
   if (!link || !link.alerts) return [];
-  type Sched = { daily: { id: string; name: string; due: string }[]; meetings: { id: string; name: string; start: string | null; end: string | null }[] };
+  type Sched = { daily: { id: string; name: string; due: string }[]; meetings: { id: string; name: string; start: string | null; end: string | null }[]; reports?: { id: string; title: string; due: string; period: string }[] };
   let sched = link.schedule as Sched | null;
   // 하루 한 번 그날 시각표를 받아 둔다 (요일마다 마감·미팅이 다르므로)
   if (!sched || link.schedule_date !== today) {
@@ -177,7 +179,9 @@ async function tcsCron(
   const W = 6;
   const dueNow = sched.daily.filter((d) => { const t = toMin(d.due)!; return mins >= t && mins < t + W; });
   const meetNow = sched.meetings.filter((m) => { const t = toMin(m.end) ?? (toMin(m.start) != null ? toMin(m.start)! + 60 : null); return t != null && mins >= t + MEETING_GRACE && mins < t + MEETING_GRACE + W; });
-  if (!dueNow.length && !meetNow.length) return [];
+  const nowMs = Date.now();
+  const repNow = (sched.reports ?? []).filter((r) => { const t = Date.parse(r.due); return nowMs >= t && nowMs < t + W * 60000; });
+  if (!dueNow.length && !meetNow.length && !repNow.length) return [];
 
   const st = await tcsStatusFor(db, userId, tz);
   if (!st.res?.ok) return [];
@@ -197,6 +201,18 @@ async function tcsCron(
     const cur = s.meetings.find((x) => x.id === m.id);
     if (!cur || cur.records.length || !(await claim(userId, `tcs:meet:${link.community_id}:${today}:${m.id}`))) continue;
     out.push({ title: `🗓 ${cur.name} 기록이 아직 없어요`, body: `${cur.start ?? ''} 미팅 · 기록 담당자에게 확인해 보세요` });
+  }
+  // 관리자가 정한 보고 규칙 — 마감 시각에: 받는 쪽은 미제출 인원, 쓰는 쪽은 아직 안 올렸다는 알림
+  for (const r of repNow) {
+    const cur = (s.reports ?? []).find((x) => x.id === r.id);
+    if (!cur || !(await claim(userId, `tcs:rep:${link.community_id}:${r.id}:${r.period}`))) continue;
+    if (cur.who) {
+      const missing = cur.who.filter((w) => w.status === 'none' || w.status === 'draft');
+      if (missing.length) out.push({ title: `📤 ${cur.title} 미제출 ${missing.length}명`, body: `${names(missing)}\n제출 ${cur.who.length - missing.length}명` });
+      else if (cur.who.length) out.push({ title: `✅ ${cur.title} 모두 제출`, body: `${cur.who.length}명 모두 냈어요` });
+    } else if (cur.mine && (cur.mine.status === 'none' || cur.mine.status === 'draft')) {
+      out.push({ title: `📤 ${cur.title} 마감이에요`, body: '아직 올리지 않았어요. TCS 노트에서 보고를 올려 주세요' });
+    }
   }
   return out;
 }

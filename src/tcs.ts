@@ -5,6 +5,13 @@ import { supabase, tz } from './supabase';
 export interface TcsPerson { id: string; name: string; phone?: string | null; at?: string; url?: string }
 export interface TcsDaily { id: string; name: string; icon: string; notebook: string; due: string; wrote: TcsPerson[]; missing: TcsPerson[] }
 export interface TcsMeeting { id: string; name: string; icon: string; notebook: string; start: string | null; end: string | null; part: string | null; records: { by: string; at: string; url: string }[] }
+export type ReportState = 'none' | 'draft' | 'submitted' | 'late';
+export interface TcsReport {
+  id: string; title: string; freq: string; due: string; period: string;
+  mine: { status: ReportState; edited: boolean; url: string | null } | null;
+  who?: { id: string; name: string; status: ReportState; edited: boolean; url: string | null }[];
+}
+export const REPORT_STATE_KO: Record<ReportState, string> = { none: '미작성', draft: '작성 중', submitted: '제출됨', late: '지각 제출' };
 export interface TcsStatus {
   date: string;
   dow: number;
@@ -13,6 +20,7 @@ export interface TcsStatus {
   community: { id: string; name: string } | null;
   daily: TcsDaily[];
   meetings: TcsMeeting[];
+  reports?: TcsReport[];
 }
 
 async function call<T>(body: Record<string, unknown>): Promise<T> {

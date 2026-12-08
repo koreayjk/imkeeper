@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import { dial, hhmm, ROLE_KO, tcsCommunities, tcsLink, tcsSettings, tcsStatus, tcsUnlink, TcsStatus, textMsg } from '../tcs';
+import { dial, hhmm, REPORT_STATE_KO, ROLE_KO, tcsCommunities, tcsLink, tcsSettings, tcsStatus, tcsUnlink, TcsStatus, textMsg } from '../tcs';
 import { C } from './theme';
 
 interface Props {
@@ -211,6 +211,31 @@ export function TcsSheet({ visible, me, onClose, onLogin }: Props) {
                 ))}
               </View>
             ))}
+
+            {st?.reports?.map((r) => {
+              const due = new Date(r.due);
+              const overdue = due.getTime() < Date.now();
+              const col = (x: string) => (x === 'submitted' ? '#3C8D5A' : x === 'late' ? '#B45309' : C.coral);
+              return (
+                <View key={r.id} style={s.card}>
+                  <Text style={s.cardTitle}>📤 {r.title}</Text>
+                  <Text style={s.small}>마감 {due.getMonth() + 1}/{due.getDate()} {hhmm(r.due)}{overdue ? ' · 마감 지남' : ''}</Text>
+                  {r.mine && (
+                    <Pressable style={s.row} onPress={() => r.mine?.url && Linking.openURL(r.mine.url).catch(() => {})}>
+                      <Text style={[s.mark, { color: col(r.mine.status) }]}>{r.mine.status === 'none' || r.mine.status === 'draft' ? '✕' : '✓'}</Text>
+                      <Text style={s.rowText}>내 보고 · {REPORT_STATE_KO[r.mine.status]}{r.mine.edited ? ' · 수정됨' : ''}</Text>
+                    </Pressable>
+                  )}
+                  {r.who?.map((w) => (
+                    <Pressable key={w.id} style={s.row} onPress={() => w.url && Linking.openURL(w.url).catch(() => {})}>
+                      <Text style={[s.mark, { color: col(w.status) }]}>{w.status === 'none' || w.status === 'draft' ? '✕' : '✓'}</Text>
+                      <Text style={s.rowText}>{w.name}</Text>
+                      <Text style={s.small}>{REPORT_STATE_KO[w.status]}{w.edited ? ' · 수정됨' : ''}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              );
+            })}
 
             {st && (
               <View style={s.card}>
