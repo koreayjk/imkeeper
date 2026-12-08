@@ -154,7 +154,6 @@ function Main() {
   const [placesOpen, setPlacesOpen] = useState(false);
   const [callSeed, setCallSeed] = useState<CallSeed | null>(null);
   const [callsOpen, setCallsOpen] = useState(false);
-  const [tcsOpen, setTcsOpen] = useState(false);
   const [matrixOpen, setMatrixOpen] = useState(false);
   const [routinesOpen, setRoutinesOpen] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
@@ -248,7 +247,7 @@ function Main() {
         continue;
       }
       if (data?.open === 'tcs' && r.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) {
-        setTcsOpen(true);
+        setTab('tcs');
         continue;
       }
       if (data?.open === 'team' && r.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) {
@@ -486,6 +485,9 @@ function Main() {
               }
             />
           )}
+          {tab === 'tcs' && (
+            <TcsSheet inline visible me={userId} onClose={() => setTab('today')} onLogin={() => setAccountOpen(true)} />
+          )}
           {tab === 'team' && (
             <TeamScreen
               loggedIn={!!userId}
@@ -528,7 +530,6 @@ function Main() {
               onReview={() => setReviewOpen(true)}
               onPlaces={() => setPlacesOpen(true)}
               onCalls={CALLS_ENABLED ? () => setCallsOpen(true) : undefined}
-              onTcs={() => setTcsOpen(true)}
               onMatrix={() => setMatrixOpen(true)}
               onRoutines={() => setRoutinesOpen(true)}
               onMemory={() => setMemoryOpen(true)}
@@ -721,15 +722,6 @@ function Main() {
         onMarks={(marks) => {
           for (const m of marks) store.updateTask(m.id, (t) => ({ ...t, imp: m.important, updatedAt: Date.now() }));
           if (marks.length) showToast(`중요도 ${marks.length}개 분류했어요`);
-        }}
-      />
-      <TcsSheet
-        visible={tcsOpen}
-        me={userId}
-        onClose={() => setTcsOpen(false)}
-        onLogin={() => {
-          setTcsOpen(false);
-          setTimeout(() => setAccountOpen(true), 350);
         }}
       />
       {toast && (

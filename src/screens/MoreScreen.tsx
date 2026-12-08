@@ -82,11 +82,6 @@ export function MoreScreen({ session, syncing, groups, tasks, onAccount, onGroup
           {onCalls && <Row label="전화 비서" value="기록 · 내 번호" onPress={onCalls} />}
           {onQuickGuide && <Row label="어디서든 빠른 추가" value="잠금화면 · 액션 버튼" onPress={onQuickGuide} />}
         </Section>
-        {onTcs && (
-          <Section title="사역 관리">
-            <Row label="TCS 제출 현황" value="보고서 · 미팅 기록" onPress={onTcs} />
-          </Section>
-        )}
         <Section title="내 업무">
           <Row label="그룹 관리" value={`${groups.length}개`} onPress={onGroups} />
           <Row label="주간 돌아보기" onPress={onReview} />

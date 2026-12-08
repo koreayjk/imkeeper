@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { dial, hhmm, REPORT_STATE_KO, ROLE_KO, tcsCommunities, tcsLink, tcsSettings, tcsStatus, tcsUnlink, TcsStatus, textMsg } from '../tcs';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C } from './theme';
 
 interface Props {
@@ -8,6 +9,8 @@ interface Props {
   me: string | null;
   onClose: () => void;
   onLogin: () => void;
+  /** 탭 화면으로 쓸 때: 모달 없이 그 자리에 그린다 */
+  inline?: boolean;
 }
 
 const WD = ['일', '월', '화', '수', '목', '금', '토'];
@@ -18,7 +21,17 @@ const shift = (date: string, d: number) => {
 };
 const label = (date: string, dow: number) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}(${WD[dow]})`;
 
-export function TcsSheet({ visible, me, onClose, onLogin }: Props) {
+function Shell({ inline, visible, onClose, children }: { inline: boolean; visible: boolean; onClose: () => void; children: React.ReactNode }) {
+  if (inline) return <View style={{ flex: 1, backgroundColor: C.bg }}>{children}</View>;
+  return (
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      {children}
+    </Modal>
+  );
+}
+
+export function TcsSheet({ visible, me, onClose, onLogin, inline }: Props) {
+  const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(false);
   const [linked, setLinked] = useState<boolean | null>(null);
   const [alerts, setAlerts] = useState(true);
@@ -99,13 +112,19 @@ export function TcsSheet({ visible, me, onClose, onLogin }: Props) {
   const nudge = (name: string, what: string) => `${name}님, 오늘 ${what} 아직 안 올라와서 연락드려요. TCS 노트에 올려 주세요 🙏`;
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <View style={s.header}>
+    <Shell inline={!!inline} visible={visible} onClose={onClose}>
+      <View style={[s.header, inline ? { paddingTop: insets.top + 14 } : null]}>
         <View style={{ width: 40 }} />
         <Text style={s.hTitle}>TCS 제출 현황</Text>
-        <Pressable onPress={onClose} hitSlop={10}>
-          <Text style={s.link}>닫기</Text>
-        </Pressable>
+        {inline ? (
+          <Pressable onPress={() => load(date)} hitSlop={10}>
+            <Text style={s.link}>새로고침</Text>
+          </Pressable>
+        ) : (
+          <Pressable onPress={onClose} hitSlop={10}>
+            <Text style={s.link}>닫기</Text>
+          </Pressable>
+        )}
       </View>
       <ScrollView style={{ flex: 1, backgroundColor: C.bg }} contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
         {!me ? (
@@ -268,7 +287,7 @@ export function TcsSheet({ visible, me, onClose, onLogin }: Props) {
           </>
         )}
       </ScrollView>
-    </Modal>
+    </Shell>
   );
 }
 

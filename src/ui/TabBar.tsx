@@ -4,12 +4,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, IconName } from './Icon';
 import { C } from './theme';
 
-export type Tab = 'today' | 'calendar' | 'assistant' | 'team' | 'more';
+export type Tab = 'today' | 'calendar' | 'assistant' | 'tcs' | 'team' | 'more';
 
 export const TABS: { key: Tab; label: string; icon: IconName }[] = [
   { key: 'today', label: '오늘', icon: 'today' },
   { key: 'calendar', label: '캘린더', icon: 'calendar' },
   { key: 'assistant', label: '비서', icon: 'sparkle' },
+  { key: 'tcs', label: '보고', icon: 'report' },
   { key: 'team', label: '팀', icon: 'team' },
   { key: 'more', label: '더보기', icon: 'more' },
 ];

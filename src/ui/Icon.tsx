@@ -1,7 +1,7 @@
 import React from 'react';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
-export type IconName = 'today' | 'calendar' | 'sparkle' | 'team' | 'more' | 'mic' | 'plus' | 'up' | 'check' | 'folder' | 'chevron';
+export type IconName = 'today' | 'calendar' | 'sparkle' | 'team' | 'more' | 'report' | 'mic' | 'plus' | 'up' | 'check' | 'folder' | 'chevron';
 
 export function Icon({ name, size = 22, color = '#17171A', strokeWidth = 1.8 }: { name: IconName; size?: number; color?: string; strokeWidth?: number }) {
   const p = { stroke: color, strokeWidth, fill: 'none', strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
@@ -20,6 +20,12 @@ export function Icon({ name, size = 22, color = '#17171A', strokeWidth = 1.8 }: 
           <Circle cx={9} cy={9} r={3} {...p} />
           <Circle cx={17} cy={10} r={2.5} {...p} />
           <Path d="M3 19c0-3 3-5 6-5s6 2 6 5M15 19c0-2 1.5-3.5 4-3.5" {...p} />
+        </>
+      )}
+      {name === 'report' && (
+        <>
+          <Rect x={5} y={4} width={14} height={17} rx={2} {...p} />
+          <Path d="M9 4V3h6v1M9 11l2 2 4-4M9 17h6" {...p} />
         </>
       )}
       {name === 'more' && (
