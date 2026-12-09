@@ -441,6 +441,7 @@ function Main() {
               focusAdd={focusAdd}
               addText={addText}
               onExample={(tx) => { setAddText(tx); setFocusAdd((n) => n + 1); }}
+              onTcs={() => setTab('tcs')}
               onSort={(text) => setSortText(text)}
               onAdd={(draft) => {
                 const id = store.saveDraft(draft);

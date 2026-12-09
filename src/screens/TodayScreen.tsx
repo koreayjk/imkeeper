@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Linking, Pressable, ScrollView, SectionList, StyleSheet, Text, View } from 'react-native';
 import { Draft, Group, Member, Task } from '../types';
 import { Bucket, Occ } from '../logic';
@@ -9,6 +9,7 @@ import { Chip } from '../ui/Chip';
 import { Icon } from '../ui/Icon';
 import { C } from '../ui/theme';
 import { CalEvent, fmtTime } from '../calendar';
+import { tcsStatus, hhmm } from '../tcs';
 
 export type Item = { task: Task; occ: Occ | null; bucket: Bucket };
 
@@ -52,6 +53,8 @@ interface Props {
   onSort?: (text: string) => void;
   /** 예시 문장을 입력칸에 채움 */
   onExample?: (text: string) => void;
+  /** TCS 보고 화면으로 */
+  onTcs?: () => void;
 }
 
 /** 함께 쓰는 목록의 일: 내 일이면 누가 맡겼는지, 아니면 누가 맡았는지 */
@@ -62,6 +65,22 @@ function whoOf(t: Task, me?: string | null, names?: Record<string, string>) {
 }
 
 export function TodayScreen(p: Props) {
+  // TCS 연결돼 있으면: 내가 아직 안 낸 보고(마감 임박)를 홈 위에 보여 줌
+  const [tcsDue, setTcsDue] = useState<string | null>(null);
+  useEffect(() => {
+    if (!p.me) { setTcsDue(null); return; }
+    let live = true;
+    tcsStatus().then((r) => {
+      if (!live || !r.linked || !r.status) return;
+      const st = r.status;
+      const myId = st.me.id;
+      const d = st.daily.find((x) => x.missing.some((m) => m.id === myId));
+      if (d) return setTcsDue(`${d.icon} ${d.name} · 마감 ${hhmm(d.due)} · 아직 안 썼어요`);
+      const rp = (st.reports ?? []).find((x) => x.mine && (x.mine.status === 'none' || x.mine.status === 'draft'));
+      setTcsDue(rp ? `📝 ${rp.title} · ${rp.mine!.status === 'draft' ? '작성 중' : '미작성'}` : null);
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [p.me]);
   const [filter, setFilter] = useState<string>('all');
   const [showDone, setShowDone] = useState(false);
   const d = new Date(p.now);
@@ -131,6 +150,14 @@ export function TodayScreen(p: Props) {
           </Pressable>
         );
       })()}
+
+      {tcsDue && (
+        <Pressable onPress={p.onTcs} style={s.tcsCard} accessibilityRole="button">
+          <Text style={s.tcsLabel}>TCS 보고</Text>
+          <Text style={s.tcsText} numberOfLines={2}>{tcsDue}</Text>
+          <Text style={s.tcsGo}>쓰러 가기 ›</Text>
+        </Pressable>
+      )}
 
       {p.nextPlan && (
         <Pressable onPress={p.onPlan} style={s.next}>
@@ -268,6 +295,10 @@ const s = StyleSheet.create({
   startText: { fontSize: 14.5, color: C.sub2, lineHeight: 21 },
   example: { backgroundColor: '#fff', borderRadius: 14, paddingVertical: 13, paddingHorizontal: 16 },
   exampleText: { fontSize: 15.5, color: C.text, fontWeight: '500' },
+  tcsCard: { marginHorizontal: 16, marginBottom: 12, backgroundColor: '#FFF4E5', borderRadius: 16, padding: 14, gap: 4 },
+  tcsLabel: { fontSize: 12, fontWeight: '700', color: '#B45F06' },
+  tcsText: { fontSize: 15.5, fontWeight: '600', color: C.text },
+  tcsGo: { fontSize: 13, fontWeight: '700', color: '#B45F06', marginTop: 2 },
   cardLabel: { fontSize: 12, color: C.sub2, fontWeight: '600' },
   cardNum: { fontSize: 22, fontWeight: '700', color: C.text, marginTop: 2 },
   section: { fontSize: 13.5, fontWeight: '700', color: C.sub2, marginHorizontal: 22, marginTop: 14, marginBottom: 8 },
