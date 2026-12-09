@@ -87,7 +87,15 @@ export function QuickAdd({ groups, defaultGroupId, now, onAdd, onMore, onAi, def
   };
 
   const submit = () => {
-    if (!text.trim()) return;
+    const t = text.trim();
+    if (!t) return;
+    // 길거나 여러 일을 한꺼번에 적었으면 엔터만 눌러도 AI가 나눠서 정리
+    const many = t.split(/\n|[,，、;·]|\s그리고\s|하고\s/).filter((x) => x.trim().length > 1).length >= 3;
+    if (onSort && (many || t.length > 45)) {
+      onSort(t);
+      reset();
+      return;
+    }
     onAdd(draft);
     reset();
   };
