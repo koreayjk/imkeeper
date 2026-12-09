@@ -69,11 +69,13 @@ export function MoreScreen({ session, syncing, groups, tasks, onAccount, onGroup
       </Pressable>
 
       <View style={{ paddingHorizontal: 16, gap: 10 }}>
-        <Section title="비서">
+        <Section title="알림">
           <Row label="아침 브리핑" value={fmtHHMM(settings.briefingTime)} onPress={onSettings} />
           <Row label="저녁 점검" value={settings.eveningCheck ? fmtHHMM(settings.eveningTime) : '끔'} onPress={onSettings} />
           <Row label="알림 쉬는 시간" value={`${hh(settings.quietStart)} ~ ${hh(settings.quietEnd)}`} onPress={onSettings} />
           <Row label="놓쳤을 때 알림" value={settings.defaultStrength === 'strong' ? '완료할 때까지' : '몇 번 더'} onPress={onSettings} />
+        </Section>
+        <Section title="도구">
           <Row label="캘린더 일정 함께 보기" value={settings.showCalendar ? '켬' : '끔'} onPress={onSettings} />
           {onRoutines && <Row label="맞춤 루틴" value="매일 알려줄 일" onPress={onRoutines} />}
           {onMemory && <Row label="비서가 기억하는 것" value={settings.aiMemory === false ? '끔' : '보기 · 지우기'} onPress={onMemory} />}
@@ -85,9 +87,7 @@ export function MoreScreen({ session, syncing, groups, tasks, onAccount, onGroup
         <Section title="내 업무">
           <Row label="그룹 관리" value={`${groups.length}개`} onPress={onGroups} />
           <Row label="주간 돌아보기" onPress={onReview} />
-          <Row label="할 일" value={`${tasks.length}개`} />
-          <Row label="직업 템플릿" value={tnames.length ? (tnames.length > 1 ? `${tnames[0]} 외 ${tnames.length - 1}개` : tnames[0]) : '없음'} />
-          <Row label="처음 세팅 다시 하기" onPress={onRedoSetup} />
+          <Row label="처음 설정 다시 하기" value="그룹·직업 템플릿" onPress={onRedoSetup} />
         </Section>
         <Section title="계정">
           <Row label="계정·동기화" value={user ? '로그인됨' : '로그인 안 됨'} onPress={onAccount} />
