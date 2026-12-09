@@ -96,6 +96,24 @@ export async function tcsStatusFor(db: DB, userId: string, tz: string, date?: st
   return { link, res };
 }
 
+/** 같은 이메일(확인된 계정)로 TCS 에 가입돼 있으면 코드 없이 연결. 시도는 1시간에 한 번, 직접 끊은 사람은 건너뜀. */
+async function autoLink(db: DB, user: { id: string; email?: string; email_confirmed_at?: string | null }): Promise<boolean> {
+  const email = user.email?.trim().toLowerCase();
+  if (!email || !user.email_confirmed_at) return false;
+  const { data: off } = await db.from('biseo_tcs_optout').select('user_id').eq('user_id', user.id).maybeSingle();
+  if (off) return false;
+  const { error: te } = await db.from('biseo_push_log').insert({ user_id: user.id, key: `tcsauto:${new Date().toISOString().slice(0, 13)}` });
+  if (te) return false;
+  const r = await bridge<{ token: string; member: { id: string; name: string; role: string }; community: { id: string; name: string } | null }>(db, { action: 'claim_email', email });
+  if (!r.ok) return false;
+  const { error } = await db.from('biseo_tcs_links').upsert({
+    user_id: user.id, token: r.data.token, member_name: r.data.member.name, role: r.data.member.role,
+    community_id: r.data.community?.id ?? null, community_name: r.data.community?.name ?? null,
+    alerts: true, schedule: null, schedule_date: null, linked_at: new Date().toISOString(),
+  });
+  return !error;
+}
+
 async function handleTcs(req: Request): Promise<Response> {
   try {
     const db = admin();
@@ -122,16 +140,21 @@ async function handleTcs(req: Request): Promise<Response> {
         alerts: true, schedule: null, schedule_date: null, linked_at: new Date().toISOString(),
       });
       if (error) throw error;
+      await db.from('biseo_tcs_optout').delete().eq('user_id', me);
       const st = await tcsStatusFor(db, me, tz);
       return json({ ok: true, member: r.data.member, community: r.data.community, status: st.res?.ok ? st.res.data : null });
     }
 
-    const { data: link } = await db.from('biseo_tcs_links').select('*').eq('user_id', me).maybeSingle();
+    let { data: link } = await db.from('biseo_tcs_links').select('*').eq('user_id', me).maybeSingle();
+    if (!link && action === 'status' && (await autoLink(db, u.user))) {
+      ({ data: link } = await db.from('biseo_tcs_links').select('*').eq('user_id', me).maybeSingle());
+    }
     if (!link) return json({ linked: false });
 
     if (action === 'unlink') {
       await bridge(db, { action: 'unlink', token: link.token });
       await db.from('biseo_tcs_links').delete().eq('user_id', me);
+      await db.from('biseo_tcs_optout').upsert({ user_id: me });
       return json({ ok: true, linked: false });
     }
     if (action === 'communities') {
