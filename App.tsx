@@ -110,6 +110,7 @@ function Main() {
   // 초대 링크 (웹 ?join=CODE / 앱 imbiseo://join?code=CODE)
   const [joinCode, setJoinCode] = useState<string | null>(null);
   // 빠른 추가 (잠금화면 위젯 · 단축어 · 액션 버튼): imbiseo://add  또는  imbiseo://add?text=주간보고
+  const [redoing, setRedoing] = useState(false);
   const [focusAdd, setFocusAdd] = useState(0);
   const [addText, setAddText] = useState<string | undefined>(undefined);
   useEffect(() => {
@@ -161,6 +162,10 @@ function Main() {
   const [sortText, setSortText] = useState<string | null>(null);
   const [callFocus, setCallFocus] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  // 처음 열면 설정 없이 바로 쓰게: 기본 그룹만 두고 시작 (더보기 › 처음 설정 다시 하기로 언제든 설정)
+  useEffect(() => {
+    if (ready && !settings.onboarded && !redoing) store.applySetup([], [], {});
+  }, [ready, settings.onboarded, redoing]); // eslint-disable-line react-hooks/exhaustive-deps
   const showToast = (m: string) => {
     setToast(m);
     setTimeout(() => setToast(null), 2800);
@@ -398,11 +403,12 @@ function Main() {
     <LinearGradient colors={C.grad} locations={[0, 0.55, 1]} style={{ flex: 1 }}>
       <SafeAreaView style={{ flex: 1 }} edges={['top']}>
         <StatusBar style="dark" />
-        {ready && !settings.onboarded ? (
+        {redoing ? (
           <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
             <OnboardingFlow
               onFinish={(g, t, st) => {
                 store.applySetup(g, t, st);
+                setRedoing(false);
                 setTab('today');
                 haptic();
               }}
@@ -434,6 +440,7 @@ function Main() {
               }}
               focusAdd={focusAdd}
               addText={addText}
+              onExample={(tx) => { setAddText(tx); setFocusAdd((n) => n + 1); }}
               onSort={(text) => setSortText(text)}
               onAdd={(draft) => {
                 const id = store.saveDraft(draft);
@@ -525,7 +532,7 @@ function Main() {
               onAccount={() => setAccountOpen(true)}
               onGroups={() => setGroupsOpen(true)}
               settings={settings}
-              onRedoSetup={() => store.updateSettings({ onboarded: false })}
+              onRedoSetup={() => setRedoing(true)}
               onSettings={() => setSettingsOpen(true)}
               onReview={() => setReviewOpen(true)}
               onPlaces={() => setPlacesOpen(true)}

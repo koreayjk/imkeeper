@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Linking, Pressable, ScrollView, SectionList, StyleSheet, Text, View } from 'react-native';
 import { Draft, Group, Member, Task } from '../types';
 import { Bucket, Occ } from '../logic';
-import { WD } from '../dates';
+import { fmtHHMM, WD } from '../dates';
 import { TaskRow } from '../ui/TaskRow';
 import { QuickAdd } from '../ui/QuickAdd';
 import { Chip } from '../ui/Chip';
@@ -50,6 +50,8 @@ interface Props {
   focusAdd?: number;
   addText?: string;
   onSort?: (text: string) => void;
+  /** 예시 문장을 입력칸에 채움 */
+  onExample?: (text: string) => void;
 }
 
 /** 함께 쓰는 목록의 일: 내 일이면 누가 맡겼는지, 아니면 누가 맡았는지 */
@@ -108,20 +110,27 @@ export function TodayScreen(p: Props) {
         </Pressable>
       )}
 
-      <View style={s.cards}>
-        <View style={s.card}>
-          <Text style={[s.cardLabel, { color: C.dangerText }]}>밀린 일</Text>
-          <Text style={[s.cardNum, { color: overdue ? C.dangerText : C.text }]}>{overdue}</Text>
-        </View>
-        <View style={s.card}>
-          <Text style={s.cardLabel}>오늘</Text>
-          <Text style={s.cardNum}>{today}</Text>
-        </View>
-        <View style={s.card}>
-          <Text style={s.cardLabel}>이번 주</Text>
-          <Text style={s.cardNum}>{week}</Text>
-        </View>
-      </View>
+      {(() => {
+        const nextUp = p.items
+          .filter((x) => x.bucket === 'overdue' || x.bucket === 'today')
+          .sort((a, b) => (a.occ?.dueAt ?? Infinity) - (b.occ?.dueAt ?? Infinity) || a.task.createdAt - b.task.createdAt)[0];
+        if (!nextUp) return null;
+        const late = nextUp.bucket === 'overdue';
+        const when = nextUp.task.time ? fmtHHMM(nextUp.task.time) : '오늘 중';
+        return (
+          <Pressable onPress={() => p.onOpen(nextUp.task)} style={s.hero} accessibilityLabel={`지금 할 일 ${nextUp.task.title}`}>
+            <View style={{ flex: 1 }}>
+              <Text style={[s.heroLabel, late && { color: '#FFB4A8' }]}>{late ? '⚠️ 밀렸어요 · 가장 먼저' : '지금 할 일'}</Text>
+              <Text style={s.heroTitle} numberOfLines={2}>{nextUp.task.urgent ? '🚩 ' : ''}{nextUp.task.title}</Text>
+              <Text style={s.heroSub}>{when}{overdue + today > 1 ? `  ·  이어서 ${overdue + today - 1}개` : ''}</Text>
+            </View>
+            <Pressable onPress={() => p.onToggle(nextUp)} style={s.heroDone} accessibilityRole="button" accessibilityLabel="완료">
+              <Icon name="check" size={22} color={C.ink} strokeWidth={2.6} />
+              <Text style={s.heroDoneText}>완료</Text>
+            </Pressable>
+          </Pressable>
+        );
+      })()}
 
       {p.nextPlan && (
         <Pressable onPress={p.onPlan} style={s.next}>
@@ -193,15 +202,26 @@ export function TodayScreen(p: Props) {
         )}
         ListEmptyComponent={
           p.ready ? (
-            <View style={s.empty}>
-              <View style={s.emptyIcon}>
-                <Icon name="check" size={40} color="#fff" strokeWidth={2.4} />
+            doneToday || p.items.length ? (
+              <View style={s.empty}>
+                <View style={s.emptyIcon}>
+                  <Icon name="check" size={40} color="#fff" strokeWidth={2.4} />
+                </View>
+                <Text style={s.emptyTitle}>{doneToday ? '오늘 할 일 끝!' : '비어 있어요'}</Text>
+                <Text style={s.emptyText}>{doneToday ? `${doneToday}개 모두 완료했어요.` : '아래 칸에 적어보세요.'}</Text>
               </View>
-              <Text style={s.emptyTitle}>{doneToday ? '오늘 할 일 끝!' : '아직 할 일이 없어요'}</Text>
-              <Text style={s.emptyText}>
-                {doneToday ? `${doneToday}개 모두 완료했어요.` : '아래 칸에 적어보세요.\n예) “매주 금요일 주간보고!”'}
-              </Text>
-            </View>
+            ) : (
+              <View style={s.start}>
+                <Text style={s.startTitle}>말하듯이 적으면 돼요</Text>
+                <Text style={s.startText}>날짜·시간·반복은 알아서 읽어요. 아래 칸에 적고 엔터를 누르세요. 눌러서 먼저 해 보세요.</Text>
+                {['내일 3시 학부모 상담', '매주 금요일 주간 보고', '금요일까지 주보 정리 긴급'].map((ex) => (
+                  <Pressable key={ex} onPress={() => p.onExample?.(ex)} style={s.example}>
+                    <Text style={s.exampleText}>“{ex}”</Text>
+                  </Pressable>
+                ))}
+                <Text style={s.startText}>한꺼번에 길게 적었다면 ✨ 버튼으로 AI가 나눠 정리해 줘요. 알림은 정한 시간에 오고, 끝낼 때까지 다시 알려요.</Text>
+              </View>
+            )
           ) : undefined
         }
       />
@@ -237,6 +257,17 @@ const s = StyleSheet.create({
   permission: { backgroundColor: C.danger, marginHorizontal: 16, padding: 12, borderRadius: 14, marginBottom: 8 },
   cards: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingBottom: 12 },
   card: { flex: 1, backgroundColor: C.card, borderRadius: 16, paddingVertical: 10, paddingHorizontal: 12 },
+  hero: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 16, marginBottom: 12, backgroundColor: C.ink, borderRadius: 20, padding: 16 },
+  heroLabel: { color: '#F7C3AA', fontSize: 12.5, fontWeight: '700' },
+  heroTitle: { color: '#fff', fontSize: 20, fontWeight: '700', marginTop: 4, letterSpacing: -0.3 },
+  heroSub: { color: 'rgba(255,255,255,0.7)', fontSize: 13, marginTop: 4 },
+  heroDone: { alignItems: 'center', justifyContent: 'center', gap: 2, backgroundColor: '#fff', borderRadius: 16, paddingVertical: 10, paddingHorizontal: 16 },
+  heroDoneText: { fontSize: 12, fontWeight: '700', color: C.ink },
+  start: { marginTop: 24, paddingHorizontal: 22, gap: 10 },
+  startTitle: { fontSize: 22, fontWeight: '700', color: C.text },
+  startText: { fontSize: 14.5, color: C.sub2, lineHeight: 21 },
+  example: { backgroundColor: '#fff', borderRadius: 14, paddingVertical: 13, paddingHorizontal: 16 },
+  exampleText: { fontSize: 15.5, color: C.text, fontWeight: '500' },
   cardLabel: { fontSize: 12, color: C.sub2, fontWeight: '600' },
   cardNum: { fontSize: 22, fontWeight: '700', color: C.text, marginTop: 2 },
   section: { fontSize: 13.5, fontWeight: '700', color: C.sub2, marginHorizontal: 22, marginTop: 14, marginBottom: 8 },
