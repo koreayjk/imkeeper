@@ -86,41 +86,41 @@ export function CalendarScreen({ tasks, groups, now, onOpen, showCalendar, onEna
       </View>
 
       {mode === 'week' ? (
-        <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, gap: 8 }}>
-          {days.map((d, i) => {
-            const isToday = d === today;
-            const evs = dayEvents(d);
-            const rows = week[i];
-            return (
-              <View key={d} style={[s.wDay, isToday && { borderColor: C.ink, borderWidth: 1.5 }]}>
-                <Pressable onPress={() => { setDay(d); setMode('day'); }} style={s.wHead} accessibilityLabel={`${new Date(d).getMonth() + 1}월 ${new Date(d).getDate()}일 자세히`}>
-                  <Text style={[s.wDate, isToday && { color: C.dangerText }]}>{WD[new Date(d).getDay()]} {new Date(d).getDate()}</Text>
-                  {isToday && <Text style={s.wToday}>오늘</Text>}
-                  <Text style={s.wN}>{rows.length + evs.length ? `${rows.filter((r) => !r.done).length}개` : ''}</Text>
-                </Pressable>
-                {rows.length + evs.length === 0 && <Text style={s.wEmpty}>비어 있어요</Text>}
-                {evs.map((e) => (
-                  <View key={e.id + e.start} style={s.wRow}>
-                    <View style={[s.wDot, { backgroundColor: e.color ?? C.sub }]} />
-                    <Text style={s.wTime}>{e.allDay ? '종일' : fmtTime(e.start)}</Text>
-                    <Text style={[s.wTitle, { color: C.sub2 }]} numberOfLines={1}>📅 {e.title}</Text>
-                  </View>
-                ))}
-                {rows.map(({ task, hasTime, done, overdue }) => {
-                  const g = groups.find((x) => x.id === task.groupId);
-                  return (
-                    <Pressable key={task.id} onPress={() => onOpen(task)} style={s.wRow}>
-                      <View style={[s.wDot, { backgroundColor: g?.color ?? C.sub }]} />
-                      <Text style={s.wTime}>{hasTime ? fmtHHMM(task.time!).replace('오전 ', '').replace('오후 ', '') : '종일'}</Text>
-                      <Text style={[s.wTitle, done && { color: C.sub, textDecorationLine: 'line-through' }, overdue && { color: C.dangerText, fontWeight: '600' }]} numberOfLines={1}>
-                        {task.urgent ? '🚩 ' : ''}{task.title}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            );
-          })}
+        <ScrollView contentContainerStyle={{ paddingHorizontal: 10, paddingBottom: 24, gap: 8 }}>
+          <View style={s.wGrid}>
+            {days.map((d, i) => {
+              const isToday = d === today;
+              const evs = dayEvents(d);
+              const rows = week[i];
+              const dt = new Date(d);
+              return (
+                <View key={d} style={[s.wCol, isToday && { borderColor: C.ink, borderWidth: 1.5 }]}>
+                  <Pressable onPress={() => { setDay(d); setMode('day'); }} style={s.wColHead} accessibilityLabel={`${dt.getMonth() + 1}월 ${dt.getDate()}일 자세히`}>
+                    <Text style={[s.wColWd, dt.getDay() === 0 && { color: C.dangerText }]}>{WD[dt.getDay()]}</Text>
+                    <Text style={[s.wColNum, isToday && s.wColNumToday]}>{dt.getDate()}</Text>
+                  </Pressable>
+                  {rows.length + evs.length === 0 && <Text style={s.wColEmpty}>–</Text>}
+                  {evs.map((e) => (
+                    <View key={e.id + e.start} style={[s.wChip, { borderLeftColor: e.color ?? C.sub, backgroundColor: '#F7F5F2' }]}>
+                      <Text style={s.wChipTime}>{e.allDay ? '종일' : fmtTime(e.start)}</Text>
+                      <Text style={[s.wChipTitle, { color: C.sub2 }]} numberOfLines={3}>{e.title}</Text>
+                    </View>
+                  ))}
+                  {rows.map(({ task, hasTime, done, overdue }) => {
+                    const g = groups.find((x) => x.id === task.groupId);
+                    return (
+                      <Pressable key={task.id} onPress={() => onOpen(task)} style={[s.wChip, { borderLeftColor: g?.color ?? C.sub }, overdue && { backgroundColor: C.warnBg }]}>
+                        <Text style={s.wChipTime}>{hasTime ? fmtHHMM(task.time!).replace('오전 ', '').replace('오후 ', '') : '종일'}</Text>
+                        <Text style={[s.wChipTitle, done && { color: C.sub, textDecorationLine: 'line-through' }, overdue && { color: C.dangerText, fontWeight: '600' }]} numberOfLines={3}>
+                          {task.urgent ? '🚩' : ''}{task.title}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              );
+            })}
+          </View>
           <View style={s.legend}>
             {groups.filter((g) => week.some((r) => r.some((x) => x.task.groupId === g.id))).map((g) => (
               <View key={g.id} style={s.legendItem}><View style={[s.wDot, { backgroundColor: g.color }]} /><Text style={s.evSub}>{g.name}</Text></View>
@@ -226,6 +226,16 @@ const s = StyleSheet.create({
   wDot: { width: 8, height: 8, borderRadius: 4 },
   wTime: { width: 40, fontSize: 12, color: C.sub },
   wTitle: { flex: 1, fontSize: 14, color: C.text },
+  wGrid: { flexDirection: 'row', alignItems: 'flex-start', gap: 4 },
+  wCol: { flex: 1, minWidth: 0, backgroundColor: '#fff', borderRadius: 12, paddingVertical: 6, paddingHorizontal: 4, gap: 4, borderWidth: 1.5, borderColor: 'transparent' },
+  wColHead: { alignItems: 'center', paddingVertical: 2, gap: 1 },
+  wColWd: { fontSize: 11, color: C.sub },
+  wColNum: { fontSize: 15, fontWeight: '700', color: C.text, minWidth: 24, textAlign: 'center' },
+  wColNumToday: { color: '#fff', backgroundColor: C.ink, borderRadius: 12, overflow: 'hidden', paddingVertical: 1 },
+  wColEmpty: { textAlign: 'center', color: C.sub, fontSize: 12, paddingVertical: 6 },
+  wChip: { backgroundColor: '#FAF8F5', borderLeftWidth: 3, borderRadius: 6, paddingVertical: 3, paddingHorizontal: 4, gap: 1 },
+  wChipTime: { fontSize: 9.5, color: C.sub },
+  wChipTitle: { fontSize: 11, lineHeight: 14, color: C.text },
   legend: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingTop: 6, paddingHorizontal: 4 },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
 });
