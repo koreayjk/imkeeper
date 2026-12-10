@@ -182,6 +182,13 @@
         "projectId": "149c2cbf-4b24-49b3-869b-60f104529da4"
       }
     },
-    "owner": "imamericagroupcorp"
+    "owner": "imamericagroupcorp",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/149c2cbf-4b24-49b3-869b-60f104529da4",
+      "fallbackToCacheTimeout": 0
+    }
   }
 }
