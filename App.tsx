@@ -36,6 +36,7 @@ import { CallsSheet } from './src/ui/CallsSheet';
 import { TcsSheet } from './src/ui/TcsSheet';
 import { QuickGuideSheet } from './src/ui/QuickGuideSheet';
 import { SortSheet } from './src/ui/SortSheet';
+import { aiSort, toDraft } from './src/sort';
 import { MatrixSheet } from './src/ui/MatrixSheet';
 import { RoutinesSheet } from './src/ui/RoutinesSheet';
 import { MemorySheet } from './src/ui/MemorySheet';
@@ -169,6 +170,41 @@ function Main() {
   const showToast = (m: string) => {
     setToast(m);
     setTimeout(() => setToast(null), 2800);
+  };
+  const ensureGroups = (names: string[]) => {
+    const out: Record<string, string> = {};
+    const fresh: Group[] = [];
+    for (const name of names) {
+      const have = [...groups, ...fresh].find((g) => g.name === name && !g.spaceId);
+      if (have) out[name] = have.id;
+      else {
+        const g: Group = { id: uid(), name, color: COLORS[(groups.length + fresh.length) % COLORS.length], sort: groups.length + fresh.length, updatedAt: Date.now() };
+        fresh.push(g);
+        out[name] = g.id;
+      }
+    }
+    if (fresh.length) store.setGroups((gs) => [...gs, ...fresh]);
+    return out;
+  };
+  /** 말하듯 적으면 확인 없이 바로 일정·그룹까지 세팅. 로그인 전이거나 실패하면 정리 화면으로 */
+  const autoSort = async (text: string) => {
+    if (!userId) return setSortText(text);
+    showToast('✨ 정리하는 중…');
+    try {
+      const items = await aiSort(text, groups);
+      if (!items.length) return setSortText(text);
+      const ids = ensureGroups([...new Set(items.filter((x) => !x.group && x.newGroup).map((x) => x.newGroup!))]);
+      const names: string[] = [];
+      for (const x of items) {
+        const gid = x.group ? groups.find((g) => g.name === x.group)?.id : x.newGroup ? ids[x.newGroup] : undefined;
+        store.saveDraft(toDraft(x, gid ?? groups[0]?.id ?? ''));
+        names.push(`${x.title}${x.date ? ` (${x.date.slice(5).replace('-', '/')}${x.time ? ' ' + x.time : ''})` : ''}`);
+      }
+      haptic();
+      showToast(`✨ ${items.length}개 세팅했어요 · ${names.slice(0, 2).join(', ')}${items.length > 2 ? ' 외' : ''}`);
+    } catch {
+      setSortText(text);
+    }
   };
   const [permission, setPermission] = useState(true);
   const [undo, setUndo] = useState<{ id: string; key: string; title: string } | null>(null);
@@ -442,7 +478,7 @@ function Main() {
               addText={addText}
               onExample={(tx) => { setAddText(tx); setFocusAdd((n) => n + 1); }}
               onTcs={() => setTab('tcs')}
-              onSort={(text) => setSortText(text)}
+              onSort={(text) => autoSort(text)}
               onAdd={(draft) => {
                 const id = store.saveDraft(draft);
                 const spaceId = groups.find((g) => g.id === draft.groupId)?.spaceId;
@@ -667,21 +703,7 @@ function Main() {
           for (const m of moves) store.updateTask(m.id, (t) => ({ ...t, groupId: m.groupId, updatedAt: Date.now() }));
           showToast(`그룹 ${moves.length}개 정리했어요`);
         }}
-        onEnsureGroups={(names) => {
-          const out: Record<string, string> = {};
-          const fresh: Group[] = [];
-          for (const name of names) {
-            const have = [...groups, ...fresh].find((g) => g.name === name && !g.spaceId);
-            if (have) out[name] = have.id;
-            else {
-              const g: Group = { id: uid(), name, color: COLORS[(groups.length + fresh.length) % COLORS.length], sort: groups.length + fresh.length, updatedAt: Date.now() };
-              fresh.push(g);
-              out[name] = g.id;
-            }
-          }
-          if (fresh.length) store.setGroups((gs) => [...gs, ...fresh]);
-          return out;
-        }}
+        onEnsureGroups={ensureGroups}
       />
       <RoutinesSheet
         visible={routinesOpen}
