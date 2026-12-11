@@ -165,7 +165,7 @@ export function TodayScreen(p: Props) {
             {top.map((x, i) => (
               <Pressable key={x.task.id} onPress={() => p.onOpen(x.task)} style={s.planRow}>
                 <Text style={s.planNum}>{i + 1}</Text>
-                <Text style={s.planText} numberOfLines={1}>{x.task.title}</Text>
+                <Text style={s.planItem} numberOfLines={1}>{x.task.title}</Text>
                 {x.bucket === 'overdue' && <Text style={s.planTag}>밀림</Text>}
               </Pressable>
             ))}
@@ -322,7 +322,7 @@ const s = StyleSheet.create({
   planTitle: { fontSize: 13, fontWeight: '700', color: C.sub2 },
   planRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   planNum: { width: 22, height: 22, borderRadius: 11, backgroundColor: C.ink, color: '#fff', textAlign: 'center', lineHeight: 22, fontSize: 12.5, fontWeight: '700', overflow: 'hidden' },
-  planText: { flex: 1, fontSize: 15.5, color: C.text, fontWeight: '500' },
+  planItem: { flex: 1, fontSize: 15.5, color: C.text, fontWeight: '500' },
   planTag: { fontSize: 11.5, fontWeight: '700', color: '#C0392B' },
   planLater: { fontSize: 13, color: C.sub2, marginTop: 2 },
   tcsCard: { marginHorizontal: 16, marginBottom: 12, backgroundColor: '#FFF4E5', borderRadius: 16, padding: 14, gap: 4 },
