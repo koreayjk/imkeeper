@@ -191,7 +191,7 @@ function Main() {
     if (!userId) return setSortText(text);
     showToast('✨ 정리하는 중…');
     try {
-      const items = await aiSort(text, groups);
+      const items = await aiSort(text, groups, tasks);
       if (!items.length) return setSortText(text);
       const ids = ensureGroups([...new Set(items.filter((x) => !x.group && x.newGroup).map((x) => x.newGroup!))]);
       const names: string[] = [];

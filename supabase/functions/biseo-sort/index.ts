@@ -44,6 +44,7 @@ const SYSTEM_ADD = `당신은 할 일 정리 비서입니다. 사용자가 대�
 - 급함·긴급·ASAP·오늘 꼭 → urgent true. 중요·절대 잊으면 안 됨 → strong true.
 - important 는 아이젠하워 매트릭스의 '중요함'입니다. 사용자의 사명·핵심 역할·사람(가족·성도·학생)·건강·장기 결과에 영향이 크면 true, 단순 심부름·잡무·남이 대신해도 되는 일이면 false 로 판단합니다. 급한 것과는 별개로 판단합니다(급해도 안 중요할 수 있음). 모든 일을 중요로 표시하지 마세요.
 - 약속·미팅·상담처럼 시간이 정해진 일은 early 에 [1440] (하루 전) 을, 마감이 있는 큰 일은 [1440] 이나 [2880] 을 넣으면 좋습니다. 작은 일은 비웁니다.
+- 사용자가 직접 정해 둔 분류·시간 습관 예시가 주어지면 그 습관을 따릅니다. 비슷한 일은 같은 그룹에 넣고, 시간을 말하지 않은 일은 비슷한 일의 시간대를 참고합니다.
 - 할 일이 아닌 말(감정, 잡담)은 버립니다. 지어내지 않습니다.`;
 
 const ADD_TOOL = {
@@ -215,7 +216,12 @@ Deno.serve(async (req) => {
 
     const text = String(body.text ?? '').trim().slice(0, 3000);
     if (!text) return json({ error: '정리할 내용을 적어 주세요' }, 400);
-    const out = await claude<{ items: Record<string, unknown>[] }>(SYSTEM_ADD, `${ctx}\n\n사용자가 적은 글:\n${text}`, ADD_TOOL);
+    // 사용자가 직접 분류해 둔 습관(제목 → 그룹 · 시간)을 예시로 — 고쳐 둔 분류가 그대로 학습됨
+    const ex = (Array.isArray(body.examples) ? body.examples : []).slice(0, 50)
+      .map((e: { title?: unknown; group?: unknown; time?: unknown }) => `- ${String(e?.title ?? '').slice(0, 40)} → ${String(e?.group ?? '').slice(0, 20)}${/^\d{2}:\d{2}$/.test(String(e?.time)) ? ' · ' + e.time : ''}`)
+      .filter((l: string) => !l.startsWith('-  →'));
+    const habit = ex.length ? `\n\n이 사용자가 직접 정해 둔 분류·시간 습관 (비슷한 일은 반드시 같은 그룹·비슷한 시간대로):\n${ex.join('\n')}` : '';
+    const out = await claude<{ items: Record<string, unknown>[] }>(SYSTEM_ADD, `${ctx}${habit}\n\n사용자가 적은 글:\n${text}`, ADD_TOOL);
     const ok = (v: unknown, re: RegExp) => (typeof v === 'string' && re.test(v) ? v : undefined);
     const items = (out.items ?? []).slice(0, 20).map((x) => ({
       title: String(x.title ?? '').trim().slice(0, 80),

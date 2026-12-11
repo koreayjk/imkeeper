@@ -40,8 +40,23 @@ async function call<T>(body: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 
-export const aiSort = (text: string, groups: Group[]) =>
-  call<{ items: SortItem[] }>({ text, groups: groups.map((g) => ({ id: g.id, name: g.name })), today: dateKey(Date.now()) }).then((r) => r.items);
+/** 내가 직접 분류한 습관(최근 것 먼저) — AI가 같은 방식으로 따라 하도록 */
+const habits = (tasks: Task[], groups: Group[]) => {
+  const seen = new Set<string>();
+  return [...tasks]
+    .filter((t) => !t.spaceId && t.title)
+    .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+    .flatMap((t) => {
+      const g = groups.find((x) => x.id === t.groupId)?.name;
+      if (!g || seen.has(t.title)) return [];
+      seen.add(t.title);
+      return [{ title: t.title, group: g, time: t.time }];
+    })
+    .slice(0, 50);
+};
+
+export const aiSort = (text: string, groups: Group[], tasks: Task[] = []) =>
+  call<{ items: SortItem[] }>({ text, groups: groups.map((g) => ({ id: g.id, name: g.name })), today: dateKey(Date.now()), examples: habits(tasks, groups) }).then((r) => r.items);
 
 export const aiRegroup = (tasks: Task[], groups: Group[]) =>
   call<{ moves: { id: string; group: string }[] }>({

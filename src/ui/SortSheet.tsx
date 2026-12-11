@@ -49,7 +49,7 @@ export function SortSheet(p: Props) {
     setErr(null);
     setMoves(null);
     try {
-      const items = await aiSort(text, p.groups);
+      const items = await aiSort(text, p.groups, p.tasks);
       if (!items.length) setErr('할 일을 찾지 못했어요. 조금만 더 적어 주세요.');
       setCards(items.map((x) => ({ ...x, on: true, groupId: x.group ? groupOf(x.group) : '', useNew: !x.group && !!x.newGroup })));
     } catch (e) {
