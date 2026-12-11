@@ -151,6 +151,29 @@ export function TodayScreen(p: Props) {
         );
       })()}
 
+      {(() => {
+        // 오늘 순서 제안: 긴급 > 밀린 일 > 중요 > 시간 — 안 중요·안 급한 일은 '미뤄도 돼요'
+        const pool = p.items.filter((x) => x.bucket === 'overdue' || x.bucket === 'today');
+        if (pool.length < 3) return null;
+        const score = (x: Item) => (x.task.urgent ? 100 : 0) + (x.bucket === 'overdue' ? 50 : 0) + (x.task.imp ? 30 : 0) + (x.task.time ? 10 : 0);
+        const ranked = [...pool].sort((a, b) => score(b) - score(a) || (a.occ?.dueAt ?? 0) - (b.occ?.dueAt ?? 0));
+        const top = ranked.slice(0, 3);
+        const later = ranked.slice(3).filter((x) => !x.task.urgent && !x.task.imp && !x.task.time && x.bucket !== 'overdue');
+        return (
+          <View style={s.planCard}>
+            <Text style={s.planTitle}>오늘은 이 순서로 해 보세요</Text>
+            {top.map((x, i) => (
+              <Pressable key={x.task.id} onPress={() => p.onOpen(x.task)} style={s.planRow}>
+                <Text style={s.planNum}>{i + 1}</Text>
+                <Text style={s.planText} numberOfLines={1}>{x.task.title}</Text>
+                {x.bucket === 'overdue' && <Text style={s.planTag}>밀림</Text>}
+              </Pressable>
+            ))}
+            {later.length > 0 && <Text style={s.planLater}>미뤄도 돼요: {later.slice(0, 3).map((x) => x.task.title).join(', ')}{later.length > 3 ? ` 외 ${later.length - 3}개` : ''}</Text>}
+          </View>
+        );
+      })()}
+
       {tcsDue && (
         <Pressable onPress={p.onTcs} style={s.tcsCard} accessibilityRole="button">
           <Text style={s.tcsLabel}>TCS 보고</Text>
@@ -295,6 +318,13 @@ const s = StyleSheet.create({
   startText: { fontSize: 14.5, color: C.sub2, lineHeight: 21 },
   example: { backgroundColor: '#fff', borderRadius: 14, paddingVertical: 13, paddingHorizontal: 16 },
   exampleText: { fontSize: 15.5, color: C.text, fontWeight: '500' },
+  planCard: { marginHorizontal: 16, marginBottom: 12, backgroundColor: '#fff', borderRadius: 16, padding: 14, gap: 8 },
+  planTitle: { fontSize: 13, fontWeight: '700', color: C.sub2 },
+  planRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  planNum: { width: 22, height: 22, borderRadius: 11, backgroundColor: C.ink, color: '#fff', textAlign: 'center', lineHeight: 22, fontSize: 12.5, fontWeight: '700', overflow: 'hidden' },
+  planText: { flex: 1, fontSize: 15.5, color: C.text, fontWeight: '500' },
+  planTag: { fontSize: 11.5, fontWeight: '700', color: '#C0392B' },
+  planLater: { fontSize: 13, color: C.sub2, marginTop: 2 },
   tcsCard: { marginHorizontal: 16, marginBottom: 12, backgroundColor: '#FFF4E5', borderRadius: 16, padding: 14, gap: 4 },
   tcsLabel: { fontSize: 12, fontWeight: '700', color: '#B45F06' },
   tcsText: { fontSize: 15.5, fontWeight: '600', color: C.text },
