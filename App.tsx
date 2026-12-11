@@ -37,6 +37,8 @@ import { TcsSheet } from './src/ui/TcsSheet';
 import { QuickGuideSheet } from './src/ui/QuickGuideSheet';
 import { SortSheet } from './src/ui/SortSheet';
 import { aiSort, toDraft } from './src/sort';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { tcsStatus } from './src/tcs';
 import { MatrixSheet } from './src/ui/MatrixSheet';
 import { RoutinesSheet } from './src/ui/RoutinesSheet';
 import { MemorySheet } from './src/ui/MemorySheet';
@@ -186,6 +188,40 @@ function Main() {
     if (fresh.length) store.setGroups((gs) => [...gs, ...fresh]);
     return out;
   };
+  // TCS 보고 마감을 알아서 할 일로: 내가 아직 안 쓴 오늘 데일리보고서를 마감 시각에 맞춰 한 번만 넣음 (지웠으면 다시 안 만듦)
+  useEffect(() => {
+    if (!ready || !userId) return;
+    let live = true;
+    (async () => {
+      try {
+        const r = await tcsStatus();
+        if (!live || !r.linked || !r.status) return;
+        const st = r.status;
+        const raw = await AsyncStorage.getItem('imk-tcs-auto').catch(() => null);
+        const made: string[] = raw ? JSON.parse(raw) : [];
+        const fresh = st.daily.filter((d) => d.missing.some((m) => m.id === st.me.id) && !made.includes(`${d.id}:${st.date}`));
+        if (!fresh.length) return;
+        const gid = ensureGroups(['TCS 보고'])['TCS 보고'];
+        for (const d of fresh) {
+          const t = new Date(d.due);
+          store.saveDraft({
+            title: `${d.name} 쓰기`,
+            groupId: gid,
+            repeat: 'once',
+            date: st.date,
+            time: `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`,
+            strength: 'strong',
+            early: [60],
+          });
+          made.push(`${d.id}:${st.date}`);
+        }
+        await AsyncStorage.setItem('imk-tcs-auto', JSON.stringify(made.slice(-60))).catch(() => {});
+      } catch {
+        // 연결 안 됨 / 로그인 전: 조용히 넘어감
+      }
+    })();
+    return () => { live = false; };
+  }, [ready, userId]); // eslint-disable-line react-hooks/exhaustive-deps
   /** 말하듯 적으면 확인 없이 바로 일정·그룹까지 세팅. 로그인 전이거나 실패하면 정리 화면으로 */
   const autoSort = async (text: string) => {
     if (!userId) return setSortText(text);
