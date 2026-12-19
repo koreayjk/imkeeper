@@ -1,7 +1,7 @@
 export const C = {
-  // 바탕 그라데이션 (회색 → 크림 → 복숭아)
-  grad: ['#E4E2E0', '#F3EEEA', '#F7C3AA'] as const,
-  bg: '#F3EEEA',
+  // 바탕: 종이 같은 따뜻한 회색 한 가지 (번지는 색 없음)
+  grad: ['#F4F2EF', '#F4F2EF', '#F0EDE8'] as const,
+  bg: '#F4F2EF',
   card: 'rgba(255,255,255,0.92)',
   cardSolid: '#FFFFFF',
   ink: '#17171A',
@@ -9,7 +9,7 @@ export const C = {
   sub: '#6B6B72',
   sub2: '#55555C',
   line: '#ECE8E4',
-  accent: '#1F5FD1',
+  accent: '#1E3A5F',
   danger: '#D9483B',
   dangerText: '#B23A2C',
   warnBg: '#FFF3EF',

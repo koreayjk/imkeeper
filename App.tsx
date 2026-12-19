@@ -225,7 +225,7 @@ function Main() {
   /** 말하듯 적으면 확인 없이 바로 일정·그룹까지 세팅. 로그인 전이거나 실패하면 정리 화면으로 */
   const autoSort = async (text: string) => {
     if (!userId) return setSortText(text);
-    showToast('✨ 정리하는 중…');
+    showToast('정리하는 중…');
     try {
       const items = await aiSort(text, groups, tasks);
       if (!items.length) return setSortText(text);
@@ -237,7 +237,7 @@ function Main() {
         names.push(`${x.title}${x.date ? ` (${x.date.slice(5).replace('-', '/')}${x.time ? ' ' + x.time : ''})` : ''}`);
       }
       haptic();
-      showToast(`✨ ${items.length}개 세팅했어요 · ${names.slice(0, 2).join(', ')}${items.length > 2 ? ' 외' : ''}`);
+      showToast(`${items.length}개 세팅했어요 · ${names.slice(0, 2).join(', ')}${items.length > 2 ? ' 외' : ''}`);
     } catch {
       setSortText(text);
     }
@@ -733,7 +733,7 @@ function Main() {
         onAddMany={(drafts) => {
           for (const d of drafts) store.saveDraft(d);
           haptic();
-          showToast(`✨ ${drafts.length}개 추가했어요`);
+          showToast(`${drafts.length}개 추가했어요`);
         }}
         onMove={(moves) => {
           for (const m of moves) store.updateTask(m.id, (t) => ({ ...t, groupId: m.groupId, updatedAt: Date.now() }));

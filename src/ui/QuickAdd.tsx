@@ -119,7 +119,7 @@ export function QuickAdd({ groups, defaultGroupId, now, onAdd, onMore, onAi, def
             <Chip small label="🚩 긴급" active={urgent} color="#D9483B" onPress={() => setUrgentPick(!urgent)} />
             <Chip small label={strong ? '알림 강하게' : '알림 보통'} active={strong} color={C.danger} onPress={() => setStrongPick(!strong)} />
             <Chip small label="자세히" onPress={() => { onMore(draft); reset(); }} />
-            {onSort && <Chip small label="✨ AI 정리" active color="#6D4AFF" onPress={() => { onSort(text); reset(); }} />}
+            {onSort && <Chip small label="AI 정리" active color={C.accent} onPress={() => { onSort(text); reset(); }} />}
             <Chip small label="비서에게 맡기기" onPress={() => { onAi(text); reset(); }} />
           </View>
         </View>
@@ -127,14 +127,14 @@ export function QuickAdd({ groups, defaultGroupId, now, onAdd, onMore, onAi, def
       <View style={s.bar}>
         {onSort && (
           <Pressable onPress={() => { onSort(text); reset(); }} hitSlop={8} accessibilityLabel="AI 정리: 대충 적으면 AI가 나눠서 정리" style={s.sparkle}>
-            <Icon name="sparkle" size={20} color="#6D4AFF" strokeWidth={2} />
+            <Icon name="sparkle" size={20} color={C.accent} strokeWidth={2} />
           </Pressable>
         )}
         <TextInput
           ref={input}
           value={text}
           onChangeText={setText}
-          placeholder="할 일 적기 · 예) 금요일 주간보고 긴급"
+          placeholder="할 일 적기 · 예) 금요일까지 주보"
           placeholderTextColor={C.sub}
           style={s.input}
           returnKeyType="done"

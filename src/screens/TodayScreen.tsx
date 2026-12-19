@@ -104,7 +104,7 @@ export function TodayScreen(p: Props) {
   const doneToday = count('done');
   const defaultGroupId = filter !== 'all' && filter !== 'urgent' ? filter : p.groups[0]?.id;
 
-  const title = overdue + today > 0 ? `오늘 할 일 ${overdue + today}개` : '오늘 할 일 끝!';
+  const title = overdue + today > 0 ? `오늘 할 일 ${overdue + today}개` : doneToday ? '오늘 할 일 완료' : '할 일이 없어요';
 
   return (
     <View style={{ flex: 1 }}>
@@ -118,7 +118,6 @@ export function TodayScreen(p: Props) {
           <Text style={s.planText}>계획</Text>
         </Pressable>
         <Pressable onPress={p.onAssistant} style={s.aiBtn} accessibilityLabel="비서 열기">
-          <Icon name="sparkle" size={15} color="#fff" strokeWidth={2} />
           <Text style={s.aiText}>비서</Text>
         </Pressable>
       </View>
@@ -139,12 +138,16 @@ export function TodayScreen(p: Props) {
         return (
           <Pressable onPress={() => p.onOpen(nextUp.task)} style={s.hero} accessibilityLabel={`지금 할 일 ${nextUp.task.title}`}>
             <View style={{ flex: 1 }}>
-              <Text style={[s.heroLabel, late && { color: '#FFB4A8' }]}>{late ? '⚠️ 밀렸어요 · 가장 먼저' : '지금 할 일'}</Text>
-              <Text style={s.heroTitle} numberOfLines={2}>{nextUp.task.urgent ? '🚩 ' : ''}{nextUp.task.title}</Text>
+              <Text style={[s.heroLabel, late && { color: C.dangerText }]}>{late ? '밀렸어요 · 가장 먼저' : '지금 할 일'}</Text>
+              <Text style={s.heroTitle} numberOfLines={2}>{nextUp.task.urgent ? '긴급 · ' : ''}{nextUp.task.title}</Text>
+              {/* 시그니처: 마감까지 남은 시간만큼 잉크 밑줄이 줄어듦 (12시간 기준) */}
+              <View style={s.heroTrack}>
+                <View style={[s.heroInk, { width: `${late ? 100 : Math.round(Math.max(0.08, Math.min(1, (((nextUp.occ?.dueAt ?? p.now + 43200000) - p.now) / 43200000))) * 100)}%`, backgroundColor: late ? C.danger : C.accent }]} />
+              </View>
               <Text style={s.heroSub}>{when}{overdue + today > 1 ? `  ·  이어서 ${overdue + today - 1}개` : ''}</Text>
             </View>
             <Pressable onPress={() => p.onToggle(nextUp)} style={s.heroDone} accessibilityRole="button" accessibilityLabel="완료">
-              <Icon name="check" size={22} color={C.ink} strokeWidth={2.6} />
+              <Icon name="check" size={20} color="#fff" strokeWidth={2.4} />
               <Text style={s.heroDoneText}>완료</Text>
             </Pressable>
           </Pressable>
@@ -208,11 +211,11 @@ export function TodayScreen(p: Props) {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 2 }}>
           <Chip small label="전체" active={filter === 'all'} color={C.ink} onPress={() => setFilter('all')} />
           {(urgentN > 0 || filter === 'urgent') && (
-            <Chip small label={`🚩 긴급 ${urgentN}`} active={filter === 'urgent'} color="#D9483B" onPress={() => setFilter(filter === 'urgent' ? 'all' : 'urgent')} />
+            <Chip small label={`긴급 ${urgentN}`} active={filter === 'urgent'} color="#D9483B" onPress={() => setFilter(filter === 'urgent' ? 'all' : 'urgent')} />
           )}
           {p.groups.map((g) => {
             const n = p.items.filter((x) => x.task.groupId === g.id && x.bucket !== 'done').length;
-            return <Chip key={g.id} small label={`${g.name} ${n}`} active={filter === g.id} color={g.color} onPress={() => setFilter(g.id)} />;
+            return <Chip key={g.id} small label={n > 0 ? `${g.name} ${n}` : g.name} active={filter === g.id} color={g.color} onPress={() => setFilter(g.id)} />;
           })}
         </ScrollView>
       </View>
@@ -257,19 +260,21 @@ export function TodayScreen(p: Props) {
                 <View style={s.emptyIcon}>
                   <Icon name="check" size={40} color="#fff" strokeWidth={2.4} />
                 </View>
-                <Text style={s.emptyTitle}>{doneToday ? '오늘 할 일 끝!' : '비어 있어요'}</Text>
+                <Text style={s.emptyTitle}>{doneToday ? '오늘 할 일 완료' : '비어 있어요'}</Text>
                 <Text style={s.emptyText}>{doneToday ? `${doneToday}개 모두 완료했어요.` : '아래 칸에 적어보세요.'}</Text>
               </View>
             ) : (
               <View style={s.start}>
                 <Text style={s.startTitle}>말하듯이 적으면 돼요</Text>
-                <Text style={s.startText}>날짜·시간·반복은 알아서 읽어요. 아래 칸에 적고 엔터를 누르세요. 눌러서 먼저 해 보세요.</Text>
-                {['내일 3시 학부모 상담', '매주 금요일 주간 보고', '금요일까지 주보 정리 긴급'].map((ex) => (
-                  <Pressable key={ex} onPress={() => p.onExample?.(ex)} style={s.example}>
-                    <Text style={s.exampleText}>“{ex}”</Text>
-                  </Pressable>
-                ))}
-                <Text style={s.startText}>한꺼번에 길게 적었다면 ✨ 버튼으로 AI가 나눠 정리해 줘요. 알림은 정한 시간에 오고, 끝낼 때까지 다시 알려요.</Text>
+                <Text style={s.startText}>날짜·시간·반복은 알아서 읽어요.</Text>
+                <View style={s.exampleBox}>
+                  {['내일 3시 학부모 상담', '매주 금요일 주간 보고', '금요일까지 주보 정리 긴급'].map((ex, i) => (
+                    <Pressable key={ex} onPress={() => p.onExample?.(ex)} style={[s.example, i > 0 && s.exampleLine]}>
+                      <Text style={s.exampleText}>{ex}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <Text style={s.startText}>길게 적으면 AI가 나눠서 정리해요.</Text>
               </View>
             )
           ) : undefined
@@ -297,8 +302,8 @@ const s = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 22, paddingTop: 12, paddingBottom: 12, gap: 10 },
   date: { fontSize: 13, color: C.sub },
   h1: { fontSize: 26, fontWeight: '700', color: C.text, marginTop: 4, letterSpacing: -0.5 },
-  aiBtn: { height: 38, paddingHorizontal: 14, borderRadius: 19, backgroundColor: C.ink, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  planBtn: { height: 38, paddingHorizontal: 12, borderRadius: 19, backgroundColor: C.card, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  aiBtn: { height: 38, paddingHorizontal: 16, borderRadius: 12, backgroundColor: C.accent, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  planBtn: { height: 38, paddingHorizontal: 8, borderRadius: 12, backgroundColor: 'transparent', flexDirection: 'row', alignItems: 'center', gap: 5 },
   planText: { color: C.ink, fontSize: 13.5, fontWeight: '600' },
   next: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, marginBottom: 10, backgroundColor: C.ink, borderRadius: 14, paddingVertical: 10, paddingHorizontal: 14 },
   nextLabel: { color: '#F7C3AA', fontSize: 12, fontWeight: '700' },
@@ -307,16 +312,20 @@ const s = StyleSheet.create({
   permission: { backgroundColor: C.danger, marginHorizontal: 16, padding: 12, borderRadius: 14, marginBottom: 8 },
   cards: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingBottom: 12 },
   card: { flex: 1, backgroundColor: C.card, borderRadius: 16, paddingVertical: 10, paddingHorizontal: 12 },
-  hero: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 16, marginBottom: 12, backgroundColor: C.ink, borderRadius: 20, padding: 16 },
-  heroLabel: { color: '#F7C3AA', fontSize: 12.5, fontWeight: '700' },
-  heroTitle: { color: '#fff', fontSize: 20, fontWeight: '700', marginTop: 4, letterSpacing: -0.3 },
-  heroSub: { color: 'rgba(255,255,255,0.7)', fontSize: 13, marginTop: 4 },
-  heroDone: { alignItems: 'center', justifyContent: 'center', gap: 2, backgroundColor: '#fff', borderRadius: 16, paddingVertical: 10, paddingHorizontal: 16 },
-  heroDoneText: { fontSize: 12, fontWeight: '700', color: C.ink },
+  hero: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 16, marginBottom: 12, backgroundColor: '#fff', borderRadius: 16, padding: 16, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(23,23,26,0.12)' },
+  heroLabel: { color: C.accent, fontSize: 12.5, fontWeight: '500' },
+  heroTitle: { color: C.text, fontSize: 20, fontWeight: '700', marginTop: 4, letterSpacing: -0.2 },
+  heroTrack: { height: 2, marginTop: 8, borderRadius: 1, backgroundColor: 'rgba(23,23,26,0.08)' },
+  heroInk: { height: 2, borderRadius: 1 },
+  heroSub: { color: C.sub, fontSize: 13, marginTop: 8 },
+  heroDone: { alignItems: 'center', justifyContent: 'center', gap: 2, backgroundColor: C.accent, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 16 },
+  heroDoneText: { fontSize: 12, fontWeight: '500', color: '#fff' },
   start: { marginTop: 24, paddingHorizontal: 22, gap: 10 },
   startTitle: { fontSize: 22, fontWeight: '700', color: C.text },
   startText: { fontSize: 14.5, color: C.sub2, lineHeight: 21 },
-  example: { backgroundColor: '#fff', borderRadius: 14, paddingVertical: 13, paddingHorizontal: 16 },
+  exampleBox: { backgroundColor: '#fff', borderRadius: 16, overflow: 'hidden' },
+  example: { paddingVertical: 14, paddingHorizontal: 16 },
+  exampleLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(23,23,26,0.1)' },
   exampleText: { fontSize: 15.5, color: C.text, fontWeight: '500' },
   planCard: { marginHorizontal: 16, marginBottom: 12, backgroundColor: '#fff', borderRadius: 16, padding: 14, gap: 8 },
   planTitle: { fontSize: 13, fontWeight: '700', color: C.sub2 },
